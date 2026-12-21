@@ -20,3 +20,10 @@ logs/
 *.bak
 .DS_Store
 Thumbs.db
+
+# Injected driver binaries (keep directory README.txt files)
+drivers/**/*.sys
+drivers/**/*.inf
+drivers/**/*.cat
+drivers/**/*.dll
+!drivers/**/README.txt

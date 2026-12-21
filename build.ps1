@@ -14,6 +14,7 @@ param(
     [string]$WorkDir = "$PSScriptRoot\work",
     [string]$OutputPath = "$PSScriptRoot\output\Base11_26H2_$Profile.iso",
     [string]$CustomPackagesPath = "",
+    [string]$DriversPath = (Join-Path $PSScriptRoot "drivers"),
     [switch]$DryRun
 )
 
@@ -70,13 +71,16 @@ $context = @{
     WorkDir            = $WorkDir
     ExtractDir         = (Join-Path $WorkDir "iso_extract")
     MountDir           = (Join-Path $WorkDir "mount")
+    BootMountDir       = (Join-Path $WorkDir "mount_boot")
     OutputPath         = $OutputPath
     CustomPackagesPath = $resolvedCustomPackagesPath
+    DriversPath        = $DriversPath
     WimPath            = $null
     OscdimgPath        = $null
     SourceIsoMounted   = $false
     SourceDriveLetter  = $null
     ImageMounted       = $false
+    BootImageMounted   = $false
     LoadedHives        = [System.Collections.Generic.List[string]]::new()
     DryRun             = [bool]$DryRun
 }
@@ -84,12 +88,13 @@ $context = @{
 $exitCode = 0
 
 try {
-    Write-Output "base11 v0.2.0 - Offline Windows 11 26H2 Customizer"
+    Write-Output "base11 v0.3.0 - Offline Windows 11 26H2 Customizer"
     Write-Output "Log file    : $logFile"
     Write-Output "Profile     : $Profile"
     Write-Output "Edition     : $Edition"
     Write-Output "Source ISO  : $resolvedIsoPath"
     Write-Output "WorkDir     : $WorkDir"
+    Write-Output "DriversPath : $DriversPath"
     Write-Output "OutputPath  : $OutputPath"
     if (-not [string]::IsNullOrWhiteSpace($resolvedCustomPackagesPath)) {
         Write-Output "CustomPkgs  : $resolvedCustomPackagesPath"
@@ -98,7 +103,7 @@ try {
     Write-Output ""
 
     # Step 1: Environment check (Stage 1: 0% -> 15%)
-    Write-BuildProgress -Stage 1 -Percent 0 -Message "Starting base11 v0.2.0 build pipeline..."
+    Write-BuildProgress -Stage 1 -Percent 0 -Message "Starting base11 v0.3.0 build pipeline..."
     $envResult = $null
     Test-BuildEnvironment -Context $context -AllowMissingPrerequisites:$DryRun | ForEach-Object {
         if ($_ -is [pscustomobject] -and $null -ne $_.PSObject.Properties["Passed"]) {
@@ -128,6 +133,8 @@ try {
     }
 
     if ($DryRun) {
+        $bootDriversCount = Get-DriverInfCount -DriverDir (Join-Path $DriversPath "boot")
+        $installDriversCount = Get-DriverInfCount -DriverDir (Join-Path $DriversPath "install")
         Write-BuildProgress -Stage 2 -Percent 45 -Message "DryRun skipping ISO mount and extraction."
         Write-BuildProgress -Stage 3 -Percent 80 -Message "DryRun skipping offline image modifications."
         Write-Output ""
@@ -139,9 +146,22 @@ try {
         if ($mergedProfile.enable_features.Count -gt 0) {
             Write-Output "  $($mergedProfile.enable_features -join ', ')"
         }
+        Write-Output "Disabled services   : $($mergedProfile.disable_services.Count)"
+        if ($mergedProfile.disable_services.Count -gt 0) {
+            Write-Output "  $($mergedProfile.disable_services -join ', ')"
+        }
+        Write-Output "Scheduled tasks off : $($mergedProfile.disable_scheduled_tasks.Count)"
+        if ($mergedProfile.disable_scheduled_tasks.Count -gt 0) {
+            Write-Output "  $($mergedProfile.disable_scheduled_tasks -join ', ')"
+        }
+        Write-Output "Drivers (.inf)      : boot=$bootDriversCount, install=$installDriversCount"
         Write-Output "Registry tweaks     : $($mergedProfile.registry_tweaks.Count)"
         foreach ($tweak in $mergedProfile.registry_tweaks) {
-            Write-Output "  [$($tweak.hive)] $($tweak.path)\$($tweak.name) = $($tweak.value) ($($tweak.type))"
+            if ($tweak.action -eq "delete") {
+                Write-Output "  [$($tweak.hive)] DELETE $($tweak.path)\$($tweak.name)"
+            } else {
+                Write-Output "  [$($tweak.hive)] $($tweak.path)\$($tweak.name) = $($tweak.value) ($($tweak.type))"
+            }
         }
         Write-Output "Winget packages     : $($effectivePackages.Count)"
         Write-Output "  $($effectivePackages -join ', ')"
@@ -160,6 +180,9 @@ try {
 
         # Step 5: Commit and unmount WIM image (Stage 4: 80% -> 88%)
         Dismount-AndCommitImage -Context $context
+
+        # Step 5b: Inject boot drivers into boot.wim index 2 if present
+        Invoke-InjectBootDrivers -Context $context -BootWimIndex 2
 
         # Step 6: Stage unattended files and build dual-boot ISO (Stage 4: 88% -> 100%)
         Invoke-BuildIso -Context $context -MergedProfile $mergedProfile

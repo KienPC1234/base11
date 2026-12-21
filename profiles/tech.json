@@ -1,15 +1,22 @@
 {
   "name": "tech",
   "extends": "base",
-  "description": "IT technician profile enabling TelnetClient and staging diagnostics, packet capture, and editing tools.",
+  "description": "IT technician profile enabling TelnetClient and staging diagnostics, networking, imaging, and search utilities.",
   "remove_appx": [],
   "enable_features": [
     "TelnetClient"
   ],
+  "disable_services": [],
+  "disable_scheduled_tasks": [],
   "registry_tweaks": [],
   "winget_packages": [
     "Notepad++.Notepad++",
     "Sysinternals.Suite",
-    "WiresharkFoundation.Wireshark"
+    "WiresharkFoundation.Wireshark",
+    "PuTTY.PuTTY",
+    "WinSCP.WinSCP",
+    "Rufus.Rufus",
+    "CrystalDewWorld.CrystalDiskInfo",
+    "voidtools.Everything"
   ]
 }

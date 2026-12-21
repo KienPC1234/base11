@@ -8,11 +8,11 @@ All image servicing runs strictly offline against a mounted WIM image (`/Image:<
 
 Profiles are data-driven JSON files under `profiles/` with single-inheritance support via `extends`.
 
-| Profile | Extends | Optional Features Enabled | Winget Packages (First Logon) |
-| --- | --- | --- | --- |
-| `base` | None | None | `7zip.7zip`, `Microsoft.VCRedist.2015+.x64` |
-| `dev` | `base` | `Microsoft-Windows-Subsystem-Linux`, `VirtualMachinePlatform` | Base + `Git.Git`, `Microsoft.VisualStudioCode`, `Microsoft.WindowsTerminal`, `Microsoft.PowerShell` |
-| `tech` | `base` | `TelnetClient` | Base + `Notepad++.Notepad++`, `Sysinternals.Suite`, `WiresharkFoundation.Wireshark` |
+| Profile | Extends | Optional Features Enabled | Extra Registry / UX Tweaks | Winget Packages (First Logon) |
+| --- | --- | --- | --- | --- |
+| `base` | None | None | AI/Copilot/Recall/Widgets/Telemetry off, OneDrive setup removed, Update no auto-reboot, Classic Context Menu, Fast Startup off, 5 safe services disabled | `7zip.7zip`, `Microsoft.VCRedist.2015+.x64` |
+| `dev` | `base` | `Microsoft-Windows-Subsystem-Linux`, `VirtualMachinePlatform` | NTFS Long Paths, Developer Mode | Base + `Git.Git`, `Microsoft.VisualStudioCode`, `Microsoft.WindowsTerminal`, `Microsoft.PowerShell`, `Docker.DockerDesktop`, `OpenJS.NodeJS.LTS`, `Python.Python.3.12`, `BurntSushi.ripgrep.MSVC`, `junegunn.fzf` |
+| `tech` | `base` | `TelnetClient` | Inherits `base` | Base + `Notepad++.Notepad++`, `Sysinternals.Suite`, `WiresharkFoundation.Wireshark`, `PuTTY.PuTTY`, `WinSCP.WinSCP`, `Rufus.Rufus`, `CrystalDewWorld.CrystalDiskInfo`, `voidtools.Everything` |
 
 All profiles preserve core OS components: Windows Defender, Windows Update, Edge WebView2, Microsoft Store, .NET Framework, Print Spooler, LAN file sharing, and virtualization platforms.
 
@@ -68,7 +68,28 @@ Outputs are written to `output/Base11_26H2_<Profile>.iso` along with a `.sha256`
 | `-WorkDir` | No | `.\work` | Working directory for extracted ISO files and mount point |
 | `-OutputPath` | No | `.\output\Base11_26H2_<Profile>.iso` | Destination path for the rebuilt ISO |
 | `-CustomPackagesPath` | No | `""` | Optional JSON manifest overriding the profile's `winget_packages` list |
+| `-DriversPath` | No | `.\drivers` | Root directory containing `boot\` and `install\` driver folders |
 | `-DryRun` | No | `$false` | Validate environment and print the merged plan without mounting or modifying images |
+
+## Deep Optimizations (v0.3.0)
+
+| Category | Scope | Details |
+| --- | --- | --- |
+| AI / Privacy Policies | Offline `SOFTWARE` / `DEFAULT` | Disables Copilot, Recall / AI Snapshots, Widgets (`AllowNewsAndInterests`), Telemetry (`AllowTelemetry = 0`), Advertising ID, and Tailored Experiences |
+| Startup / Update | Offline `DEFAULT` / `SOFTWARE` | Deletes `OneDriveSetup` from `Run`; sets `NoAutoRebootWithLoggedOnUsers = 1` for Windows Update |
+| UX / Power | Offline `DEFAULT` / `SYSTEM` + First Logon | Classic single-tier Context Menu, disables Fast Startup (`HiberbootEnabled = 0`), sets High Performance on desktops/VMs or keeps Balanced on laptops |
+| Disabled Services | Offline `SYSTEM\ControlSet001\Services` | Sets `Start = 4` for `DiagTrack`, `dmwappushservice`, `MapsBroker`, `RetailDemo`, `WerSvc` |
+| Telemetry Tasks | First Logon (`post-install.ps1`) | Disables `Consolidator`, `UsbCeip`, and `Microsoft Compatibility Appraiser` |
+| Developer Settings | Offline (`dev` profile) | Enables NTFS Long Paths (`LongPathsEnabled = 1`) and Developer Mode (`AllowDevelopmentWithoutDevLicense = 1`) |
+
+## Driver Injection
+
+Place extracted driver folders (containing `.inf`, `.sys`, `.cat` files) under `drivers/`:
+
+- `drivers/boot/`: Storage controllers (Intel VMD/RST, NVMe). Automatically injected into both `boot.wim` (index 2) and `install.wim` (index 1).
+- `drivers/install/`: Runtime drivers (Wi-Fi, LAN, Chipset, Audio). Automatically injected into `install.wim` (index 1).
+
+Empty directories are skipped cleanly. Binary driver files are ignored by `.gitignore`.
 
 ## Progress Log Protocol (GUI / CI Integration)
 

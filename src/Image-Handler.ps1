@@ -72,6 +72,21 @@ function Invoke-SafeCleanup {
         }
     }
 
+    $bootMountDir = $Context.BootMountDir
+    if ($Context.BootImageMounted -and -not [string]::IsNullOrWhiteSpace($bootMountDir)) {
+        try {
+            Write-Output "[Cleanup] Discarding mounted boot.wim image at: $bootMountDir"
+            & dism.exe /Unmount-Image "/MountDir:$bootMountDir" /Discard | Out-Host
+            if ($LASTEXITCODE -ne 0) {
+                Write-Warning "[Cleanup] DISM /Unmount-Image /Discard (boot.wim) exited with code $LASTEXITCODE"
+            }
+        } catch {
+            Write-Warning "[Cleanup] Error discarding mounted boot.wim image: $($_.Exception.Message)"
+        } finally {
+            $Context.BootImageMounted = $false
+        }
+    }
+
     if ($Context.SourceIsoMounted -and -not [string]::IsNullOrWhiteSpace($Context.IsoPath)) {
         try {
             Write-Output "[Cleanup] Dismounting source ISO: $($Context.IsoPath)"
@@ -201,4 +216,65 @@ function Dismount-AndCommitImage {
     $Context.ImageMounted = $false
     Write-BuildProgress -Stage 4 -Percent 88 -Message "Offline WIM image committed."
     Write-Output "[Image] Image committed and unmounted successfully."
+}
+
+function Invoke-InjectBootDrivers {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][hashtable]$Context,
+        [int]$BootWimIndex = 2
+    )
+
+    if ([string]::IsNullOrWhiteSpace($Context.DriversPath)) {
+        return
+    }
+
+    $bootDriversDir = Join-Path $Context.DriversPath "boot"
+    if (-not (Test-Path -LiteralPath $bootDriversDir -PathType Container)) {
+        return
+    }
+
+    $infFiles = @(Get-ChildItem -LiteralPath $bootDriversDir -Filter "*.inf" -Recurse -File -ErrorAction SilentlyContinue)
+    if ($infFiles.Count -eq 0) {
+        Write-Output "[Drivers] No .inf files found in '$bootDriversDir'. Skipping boot.wim injection."
+        return
+    }
+
+    $bootWim = Join-Path $Context.ExtractDir "sources\boot.wim"
+    if (-not (Test-Path -LiteralPath $bootWim -PathType Leaf)) {
+        Write-Warning "[Drivers] boot.wim not found at '$bootWim'. Skipping boot driver injection."
+        return
+    }
+
+    $bootMountDir = $Context.BootMountDir
+    Reset-Directory -Path $bootMountDir
+
+    Write-Output "[Drivers] Mounting boot.wim (index $BootWimIndex) to $bootMountDir..."
+    & dism.exe /Mount-Image "/ImageFile:$bootWim" "/Index:$BootWimIndex" "/MountDir:$bootMountDir" | Out-Host
+    if ($LASTEXITCODE -ne 0) {
+        throw "DISM /Mount-Image for boot.wim failed with exit code $LASTEXITCODE."
+    }
+    $Context.BootImageMounted = $true
+
+    try {
+        Write-Output "[Drivers] Injecting $($infFiles.Count) storage/boot .inf driver(s) into boot.wim..."
+        & dism.exe "/Image:$bootMountDir" /Add-Driver "/Driver:$bootDriversDir" /Recurse | Out-Host
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "[Drivers] DISM /Add-Driver (boot.wim) returned exit code $LASTEXITCODE"
+        }
+
+        Write-Output "[Drivers] Committing boot.wim..."
+        & dism.exe /Unmount-Image "/MountDir:$bootMountDir" /Commit | Out-Host
+        if ($LASTEXITCODE -ne 0) {
+            throw "DISM /Unmount-Image /Commit for boot.wim failed with exit code $LASTEXITCODE."
+        }
+        $Context.BootImageMounted = $false
+        Write-Output "[Drivers] boot.wim driver injection completed."
+    } catch {
+        if ($Context.BootImageMounted) {
+            & dism.exe /Unmount-Image "/MountDir:$bootMountDir" /Discard | Out-Host
+            $Context.BootImageMounted = $false
+        }
+        throw
+    }
 }

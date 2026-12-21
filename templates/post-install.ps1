@@ -158,6 +158,55 @@ function Install-WingetPackageWithRetry {
     return $false
 }
 
+function Set-AdaptivePowerPlan {
+    try {
+        $batteries = @(Get-CimInstance -ClassName Win32_Battery -ErrorAction Stop)
+        if ($batteries.Count -gt 0) {
+            Write-InstallLog -Message "Battery detected (laptop). Keeping Balanced power plan."
+            & powercfg.exe /setactive 381b4222-f694-41f0-9685-ff5bb260df2e | Out-Null
+        } else {
+            Write-InstallLog -Message "No battery detected (desktop/VM). Activating High Performance power plan."
+            & powercfg.exe /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c | Out-Null
+        }
+    } catch {
+        Write-InstallLog -Message "Could not configure power plan: $($_.Exception.Message)" -Level "WARN"
+    }
+}
+
+function Disable-TelemetryScheduledTasks {
+    param([string[]]$TaskPaths)
+
+    if ($null -eq $TaskPaths -or $TaskPaths.Count -eq 0) {
+        return
+    }
+
+    foreach ($fullPath in $TaskPaths) {
+        if ([string]::IsNullOrWhiteSpace($fullPath)) {
+            continue
+        }
+
+        $splitIdx = $fullPath.LastIndexOf("\")
+        if ($splitIdx -lt 0) {
+            Write-InstallLog -Message "[SKIP] Invalid scheduled task path: $fullPath" -Level "WARN"
+            continue
+        }
+
+        $taskPath = $fullPath.Substring(0, $splitIdx + 1)
+        $taskName = $fullPath.Substring($splitIdx + 1)
+        try {
+            $task = Get-ScheduledTask -TaskPath $taskPath -TaskName $taskName -ErrorAction SilentlyContinue
+            if ($null -eq $task) {
+                Write-InstallLog -Message "[SKIP] Scheduled task not found: $fullPath"
+                continue
+            }
+            Disable-ScheduledTask -TaskPath $taskPath -TaskName $taskName -ErrorAction Stop | Out-Null
+            Write-InstallLog -Message "[OK] Disabled scheduled task: $fullPath"
+        } catch {
+            Write-InstallLog -Message "[WARN] Failed to disable task '$fullPath': $($_.Exception.Message)" -Level "WARN"
+        }
+    }
+}
+
 if (-not (Test-Path -LiteralPath $BaseDir)) {
     New-Item -ItemType Directory -Path $BaseDir -Force | Out-Null
 }
@@ -177,11 +226,20 @@ try {
 }
 
 $packages = @()
+$disableTasks = @()
 if ($manifest -is [System.Array]) {
     $packages = $manifest
-} elseif ($null -ne $manifest.PSObject.Properties["winget_packages"]) {
-    $packages = @($manifest.winget_packages)
+} else {
+    if ($null -ne $manifest.PSObject.Properties["winget_packages"]) {
+        $packages = @($manifest.winget_packages)
+    }
+    if ($null -ne $manifest.PSObject.Properties["disable_scheduled_tasks"]) {
+        $disableTasks = @($manifest.disable_scheduled_tasks)
+    }
 }
+
+Set-AdaptivePowerPlan
+Disable-TelemetryScheduledTasks -TaskPaths $disableTasks
 
 if ($packages.Count -eq 0) {
     Write-InstallLog -Message "No winget packages configured. Exiting cleanly."

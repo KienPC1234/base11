@@ -47,10 +47,16 @@ function Invoke-BuildIso {
         }
     }
 
+    $disableTasks = @()
+    if ($null -ne $MergedProfile.PSObject.Properties["disable_scheduled_tasks"]) {
+        $disableTasks = @($MergedProfile.disable_scheduled_tasks)
+    }
+
     $packagesPayload = [ordered]@{
-        profile         = $MergedProfile.name
-        generated_at    = (Get-Date -Format "o")
-        winget_packages = @($packageList)
+        profile                 = $MergedProfile.name
+        generated_at            = (Get-Date -Format "o")
+        winget_packages         = @($packageList)
+        disable_scheduled_tasks = @($disableTasks)
     }
     $packagesJsonPath = Join-Path $oemBase11Dir "packages.json"
     $packagesPayload | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $packagesJsonPath -Encoding UTF8

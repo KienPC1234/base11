@@ -1,17 +1,41 @@
 {
   "name": "dev",
   "extends": "base",
-  "description": "Developer profile enabling WSL2/VirtualMachinePlatform and staging core CLI and IDE tooling.",
+  "description": "Developer profile enabling WSL2/VirtualMachinePlatform, Long Paths, Developer Mode, and expanded CLI/IDE tooling.",
   "remove_appx": [],
   "enable_features": [
     "Microsoft-Windows-Subsystem-Linux",
     "VirtualMachinePlatform"
   ],
-  "registry_tweaks": [],
+  "disable_services": [],
+  "disable_scheduled_tasks": [],
+  "registry_tweaks": [
+    {
+      "hive": "SYSTEM",
+      "path": "ControlSet001\\Control\\FileSystem",
+      "name": "LongPathsEnabled",
+      "type": "DWord",
+      "value": 1,
+      "description": "Enable NTFS Win32 long path support (>260 characters)"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Microsoft\\Windows\\CurrentVersion\\AppModelUnlock",
+      "name": "AllowDevelopmentWithoutDevLicense",
+      "type": "DWord",
+      "value": 1,
+      "description": "Enable Windows Developer Mode"
+    }
+  ],
   "winget_packages": [
     "Git.Git",
     "Microsoft.VisualStudioCode",
     "Microsoft.WindowsTerminal",
-    "Microsoft.PowerShell"
+    "Microsoft.PowerShell",
+    "Docker.DockerDesktop",
+    "OpenJS.NodeJS.LTS",
+    "Python.Python.3.12",
+    "BurntSushi.ripgrep.MSVC",
+    "junegunn.fzf"
   ]
 }

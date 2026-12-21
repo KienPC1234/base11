@@ -63,6 +63,12 @@ function Get-MergedProfile {
     $enableFeatures = [System.Collections.Generic.List[string]]::new()
     $seenFeatures = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 
+    $disableServices = [System.Collections.Generic.List[string]]::new()
+    $seenServices = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+
+    $disableTasks = [System.Collections.Generic.List[string]]::new()
+    $seenTasks = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+
     $wingetPackages = [System.Collections.Generic.List[string]]::new()
     $seenPackages = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 
@@ -75,6 +81,12 @@ function Get-MergedProfile {
         if ($null -ne $p.PSObject.Properties["enable_features"]) {
             Add-UniqueValues -TargetList $enableFeatures -SeenSet $seenFeatures -Values @($p.enable_features)
         }
+        if ($null -ne $p.PSObject.Properties["disable_services"]) {
+            Add-UniqueValues -TargetList $disableServices -SeenSet $seenServices -Values @($p.disable_services)
+        }
+        if ($null -ne $p.PSObject.Properties["disable_scheduled_tasks"]) {
+            Add-UniqueValues -TargetList $disableTasks -SeenSet $seenTasks -Values @($p.disable_scheduled_tasks)
+        }
         if ($null -ne $p.PSObject.Properties["winget_packages"]) {
             Add-UniqueValues -TargetList $wingetPackages -SeenSet $seenPackages -Values @($p.winget_packages)
         }
@@ -83,14 +95,32 @@ function Get-MergedProfile {
                 if ($null -eq $tweak) {
                     continue
                 }
+                $action = "set"
+                if ($null -ne $tweak.PSObject.Properties["action"] -and -not [string]::IsNullOrWhiteSpace([string]$tweak.action)) {
+                    $action = ([string]$tweak.action).ToLowerInvariant()
+                }
+                $tweakType = ""
+                if ($null -ne $tweak.PSObject.Properties["type"] -and $null -ne $tweak.type) {
+                    $tweakType = [string]$tweak.type
+                }
+                $tweakValue = $null
+                if ($null -ne $tweak.PSObject.Properties["value"]) {
+                    $tweakValue = $tweak.value
+                }
+                $tweakDesc = ""
+                if ($null -ne $tweak.PSObject.Properties["description"] -and $null -ne $tweak.description) {
+                    $tweakDesc = [string]$tweak.description
+                }
+
                 $keyId = ("{0}\{1}\{2}" -f $tweak.hive, $tweak.path, $tweak.name).ToUpperInvariant()
                 $tweaksByKey[$keyId] = [pscustomobject]@{
                     hive        = ([string]$tweak.hive).ToUpperInvariant()
                     path        = [string]$tweak.path
                     name        = [string]$tweak.name
-                    type        = [string]$tweak.type
-                    value       = $tweak.value
-                    description = [string]$tweak.description
+                    action      = $action
+                    type        = $tweakType
+                    value       = $tweakValue
+                    description = $tweakDesc
                 }
             }
         }
@@ -103,13 +133,15 @@ function Get-MergedProfile {
     }
 
     return [pscustomobject]@{
-        name            = $ProfileName
-        description     = $description
-        chain           = $loadChain.ToArray()
-        remove_appx     = $removeAppx.ToArray()
-        enable_features = $enableFeatures.ToArray()
-        registry_tweaks = @($tweaksByKey.Values)
-        winget_packages = $wingetPackages.ToArray()
+        name                    = $ProfileName
+        description             = $description
+        chain                   = $loadChain.ToArray()
+        remove_appx             = $removeAppx.ToArray()
+        enable_features         = $enableFeatures.ToArray()
+        disable_services        = $disableServices.ToArray()
+        disable_scheduled_tasks = $disableTasks.ToArray()
+        registry_tweaks         = @($tweaksByKey.Values)
+        winget_packages         = $wingetPackages.ToArray()
     }
 }
 
@@ -158,12 +190,34 @@ function Invoke-OfflineRegistryTweaks {
         try {
             foreach ($tweak in $group.Group) {
                 $fullKeyPath = Join-Path $psRegistryRoot $tweak.path
+                $action = if ($null -ne $tweak.PSObject.Properties["action"] -and -not [string]::IsNullOrWhiteSpace($tweak.action)) {
+                    $tweak.action.ToLowerInvariant()
+                } else {
+                    "set"
+                }
+
+                if ($action -eq "delete") {
+                    if (Test-Path -LiteralPath $fullKeyPath) {
+                        $existing = Get-ItemProperty -LiteralPath $fullKeyPath -Name $tweak.name -ErrorAction SilentlyContinue
+                        if ($null -ne $existing) {
+                            Remove-ItemProperty -LiteralPath $fullKeyPath -Name $tweak.name -Force -ErrorAction Stop
+                            Write-Output "[Registry] Deleted $mountKey\$($tweak.path)\$($tweak.name)"
+                        } else {
+                            Write-Output "[Registry] Skip delete (not found): $mountKey\$($tweak.path)\$($tweak.name)"
+                        }
+                    } else {
+                        Write-Output "[Registry] Skip delete (key missing): $mountKey\$($tweak.path)"
+                    }
+                    continue
+                }
+
                 if (-not (Test-Path -LiteralPath $fullKeyPath)) {
                     New-Item -Path $fullKeyPath -Force | Out-Null
                 }
 
-                Set-ItemProperty -LiteralPath $fullKeyPath -Name $tweak.name -Value $tweak.value -Type $tweak.type -Force -ErrorAction Stop
-                Write-Output "[Registry] Set $mountKey\$($tweak.path)\$($tweak.name) = $($tweak.value) ($($tweak.type))"
+                $regValueName = $tweak.name
+                Set-ItemProperty -LiteralPath $fullKeyPath -Name $regValueName -Value $tweak.value -Type $tweak.type -Force -ErrorAction Stop
+                Write-Output "[Registry] Set $mountKey\$($tweak.path)\$regValueName = $($tweak.value) ($($tweak.type))"
             }
         } finally {
             Write-Output "[Registry] Unloading hive $mountKey"
@@ -177,6 +231,42 @@ function Invoke-OfflineRegistryTweaks {
                 Write-Warning "[Registry] reg unload exited with code $LASTEXITCODE for $mountKey; fail-safe cleanup will retry."
             }
         }
+    }
+}
+
+function Get-DriverInfCount {
+    [CmdletBinding()]
+    param(
+        [AllowNull()][string]$DriverDir
+    )
+
+    if ([string]::IsNullOrWhiteSpace($DriverDir) -or -not (Test-Path -LiteralPath $DriverDir -PathType Container)) {
+        return 0
+    }
+
+    return @(Get-ChildItem -LiteralPath $DriverDir -Filter "*.inf" -Recurse -File -ErrorAction SilentlyContinue).Count
+}
+
+function Invoke-InjectOfflineDrivers {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$MountDir,
+        [AllowNull()][string]$DriverDir,
+        [string]$Label = "install"
+    )
+
+    $infCount = Get-DriverInfCount -DriverDir $DriverDir
+    if ($infCount -eq 0) {
+        Write-Output "[Drivers] No .inf files found in '$DriverDir' ($Label). Skipping."
+        return
+    }
+
+    Write-Output "[Drivers] Injecting $infCount .inf driver(s) from '$DriverDir' ($Label) into $MountDir..."
+    & dism.exe "/Image:$MountDir" /Add-Driver "/Driver:$DriverDir" /Recurse | Out-Host
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "[Drivers] DISM /Add-Driver ($Label) returned exit code $LASTEXITCODE"
+    } else {
+        Write-Output "[Drivers] Successfully injected $Label drivers."
     }
 }
 
@@ -244,12 +334,40 @@ function Invoke-ApplyTweaks {
         Write-Output "[Features] No optional features configured for this profile."
     }
 
-    Write-BuildProgress -Stage 3 -Percent 66 -Message "Applying offline registry tweaks..."
-    # 3. Apply offline registry tweaks
-    Invoke-OfflineRegistryTweaks -Context $Context -Tweaks $MergedProfile.registry_tweaks
+    Write-BuildProgress -Stage 3 -Percent 66 -Message "Applying offline registry tweaks and disabling unused services..."
+    # 3. Apply offline registry tweaks + safe disabled services
+    $combinedTweaks = [System.Collections.Generic.List[object]]::new()
+    foreach ($t in @($MergedProfile.registry_tweaks)) {
+        $combinedTweaks.Add($t)
+    }
+    if ($null -ne $MergedProfile.PSObject.Properties["disable_services"]) {
+        foreach ($svc in @($MergedProfile.disable_services)) {
+            if ([string]::IsNullOrWhiteSpace($svc)) {
+                continue
+            }
+            $combinedTweaks.Add([pscustomobject]@{
+                    hive        = "SYSTEM"
+                    path        = "ControlSet001\Services\$svc"
+                    name        = "Start"
+                    action      = "set"
+                    type        = "DWord"
+                    value       = 4
+                    description = "Disable safe unused service '$svc'"
+                })
+        }
+    }
+    Invoke-OfflineRegistryTweaks -Context $Context -Tweaks $combinedTweaks.ToArray()
+
+    # 4. Inject offline drivers into install.wim if present
+    if (-not [string]::IsNullOrWhiteSpace($Context.DriversPath)) {
+        $bootDriversDir = Join-Path $Context.DriversPath "boot"
+        $installDriversDir = Join-Path $Context.DriversPath "install"
+        Invoke-InjectOfflineDrivers -MountDir $mountDir -DriverDir $bootDriversDir -Label "boot-for-os"
+        Invoke-InjectOfflineDrivers -MountDir $mountDir -DriverDir $installDriversDir -Label "install"
+    }
 
     Write-BuildProgress -Stage 3 -Percent 74 -Message "Running offline DISM component cleanup..."
-    # 4. Component store cleanup (strictly offline)
+    # 5. Component store cleanup (strictly offline)
     Write-Output "[DISM] Running offline component cleanup on $mountDir..."
     & dism.exe "/Image:$mountDir" /Cleanup-Image /StartComponentCleanup | Out-Host
     if ($LASTEXITCODE -ne 0) {

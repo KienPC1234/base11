@@ -1,6 +1,6 @@
 {
   "name": "base",
-  "description": "Shared baseline removing safe consumer bloatware while preserving core OS, security, printing, networking, Store, WebView2, .NET, and virtualization components.",
+  "description": "Shared baseline removing consumer bloatware, blocking AI/telemetry/ads, disabling safe unused services, and preserving core OS components.",
   "remove_appx": [
     "Clipchamp.Clipchamp",
     "Microsoft.BingNews",
@@ -27,6 +27,18 @@
     "MSTeams"
   ],
   "enable_features": [],
+  "disable_services": [
+    "DiagTrack",
+    "dmwappushservice",
+    "MapsBroker",
+    "RetailDemo",
+    "WerSvc"
+  ],
+  "disable_scheduled_tasks": [
+    "\\Microsoft\\Windows\\Customer Experience Improvement Program\\Consolidator",
+    "\\Microsoft\\Windows\\Customer Experience Improvement Program\\UsbCeip",
+    "\\Microsoft\\Windows\\Application Experience\\Microsoft Compatibility Appraiser"
+  ],
   "registry_tweaks": [
     {
       "hive": "DEFAULT",
@@ -43,6 +55,21 @@
       "type": "DWord",
       "value": 1,
       "description": "Show hidden files, folders, and drives in File Explorer"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32",
+      "name": "(Default)",
+      "type": "String",
+      "value": "",
+      "description": "Restore Windows 10 classic single-tier context menu"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+      "name": "OneDriveSetup",
+      "action": "delete",
+      "description": "Prevent OneDrive auto-installation on first logon"
     },
     {
       "hive": "DEFAULT",
@@ -133,6 +160,86 @@
       "description": "Disable Windows tips and soft landing notifications"
     },
     {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Windows\\CloudContent",
+      "name": "DisableTailoredExperiencesWithDiagnosticData",
+      "type": "DWord",
+      "value": 1,
+      "description": "Disable tailored experiences using diagnostic data"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Windows\\WindowsCopilot",
+      "name": "TurnOffWindowsCopilot",
+      "type": "DWord",
+      "value": 1,
+      "description": "Disable Windows Copilot via machine policy"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Policies\\Microsoft\\Windows\\WindowsCopilot",
+      "name": "TurnOffWindowsCopilot",
+      "type": "DWord",
+      "value": 1,
+      "description": "Disable Windows Copilot via default user policy"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Windows\\WindowsAI",
+      "name": "DisableAIDataAnalysis",
+      "type": "DWord",
+      "value": 1,
+      "description": "Disable Windows Recall and AI snapshot data analysis"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Windows\\WindowsAI",
+      "name": "AllowRecallEnablement",
+      "type": "DWord",
+      "value": 0,
+      "description": "Prevent Windows Recall enablement"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Dsh",
+      "name": "AllowNewsAndInterests",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable Widgets (News and Interests) taskbar feed"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Windows\\DataCollection",
+      "name": "AllowTelemetry",
+      "type": "DWord",
+      "value": 0,
+      "description": "Minimize diagnostic telemetry collection via policy"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Windows\\DataCollection",
+      "name": "DoNotShowFeedbackNotifications",
+      "type": "DWord",
+      "value": 1,
+      "description": "Suppress feedback prompt notifications"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Windows\\AdvertisingInfo",
+      "name": "DisabledByGroupPolicy",
+      "type": "DWord",
+      "value": 1,
+      "description": "Disable Windows Advertising ID via policy"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Windows\\WindowsUpdate\\AU",
+      "name": "NoAutoRebootWithLoggedOnUsers",
+      "type": "DWord",
+      "value": 1,
+      "description": "Prevent Windows Update from auto-rebooting while a user is signed in"
+    },
+    {
       "hive": "DEFAULT",
       "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Search",
       "name": "BingSearchEnabled",
@@ -171,6 +278,14 @@
       "type": "DWord",
       "value": 1,
       "description": "Prevent automatic BitLocker device encryption during setup"
+    },
+    {
+      "hive": "SYSTEM",
+      "path": "ControlSet001\\Control\\Session Manager\\Power",
+      "name": "HiberbootEnabled",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable Fast Startup to avoid dual-boot and hardware state issues"
     }
   ],
   "winget_packages": [
