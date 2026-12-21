@@ -49,12 +49,34 @@
     "dmwappushservice",
     "MapsBroker",
     "RetailDemo",
-    "WerSvc"
+    "WerSvc",
+    "DPS",
+    "PhoneSvc",
+    "XblAuthManager",
+    "XblGameSave",
+    "XboxGipSvc",
+    "XboxNetApiSvc",
+    "lfsvc",
+    "WpcMonSvc",
+    "WalletService",
+    "SEMgrSvc",
+    "wisvc"
   ],
   "disable_scheduled_tasks": [
     "\\Microsoft\\Windows\\Customer Experience Improvement Program\\Consolidator",
     "\\Microsoft\\Windows\\Customer Experience Improvement Program\\UsbCeip",
-    "\\Microsoft\\Windows\\Application Experience\\Microsoft Compatibility Appraiser"
+    "\\Microsoft\\Windows\\Application Experience\\Microsoft Compatibility Appraiser",
+    "\\Microsoft\\Windows\\Application Experience\\MareBackup",
+    "\\Microsoft\\Windows\\Application Experience\\StartupAppTask",
+    "\\Microsoft\\Windows\\Autochk\\Proxy",
+    "\\Microsoft\\Windows\\Device Information\\Device",
+    "\\Microsoft\\Windows\\Device Information\\Device User",
+    "\\Microsoft\\Windows\\Maps\\MapsToastTask",
+    "\\Microsoft\\Windows\\PerformanceTrace\\ShowFeedbackToast",
+    "\\Microsoft\\Windows\\Shell\\FamilySafetyMonitor",
+    "\\Microsoft\\Windows\\Shell\\FamilySafetyRefreshTask",
+    "\\Microsoft\\Windows\\Sustainability\\SustainabilityTelemetry",
+    "\\Microsoft\\Windows\\Sustainability\\PowerGridForecastTask"
   ],
   "registry_tweaks": [
     {
@@ -255,6 +277,22 @@
       "type": "DWord",
       "value": 1,
       "description": "Hide Recommended section in Start Menu"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Microsoft\\Windows NT\\CurrentVersion",
+      "name": "RegisteredOwner",
+      "type": "String",
+      "value": "Base11 User",
+      "description": "Set safe RegisteredOwner label displayed in winver"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Microsoft\\Windows NT\\CurrentVersion",
+      "name": "RegisteredOrganization",
+      "type": "String",
+      "value": "Base11 Project",
+      "description": "Set safe RegisteredOrganization label displayed in winver"
     },
     {
       "hive": "SOFTWARE",

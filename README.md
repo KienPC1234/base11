@@ -78,8 +78,8 @@ Outputs are written to `output/Base11_26H2_<Profile>.iso` along with a `.sha256`
 | AI / Privacy Policies | Offline `SOFTWARE` / `DEFAULT` | Disables Copilot, Recall / AI Snapshots, Widgets (`AllowNewsAndInterests`), Telemetry (`AllowTelemetry = 0`), Advertising ID, and Tailored Experiences |
 | Startup / Update | Offline `DEFAULT` / `SOFTWARE` | Deletes `OneDriveSetup` from `Run`; sets `NoAutoRebootWithLoggedOnUsers = 1` for Windows Update |
 | UX / Power | Offline `DEFAULT` / `SYSTEM` + First Logon | Classic single-tier Context Menu, disables Fast Startup (`HiberbootEnabled = 0`), sets High Performance on desktops/VMs or keeps Balanced on laptops |
-| Disabled Services | Offline `SYSTEM\ControlSet001\Services` | Sets `Start = 4` for `DiagTrack`, `dmwappushservice`, `MapsBroker`, `RetailDemo`, `WerSvc` |
-| Telemetry Tasks | First Logon (`post-install.ps1`) | Disables `Consolidator`, `UsbCeip`, and `Microsoft Compatibility Appraiser` |
+| Disabled Services | Offline `SYSTEM\ControlSet001\Services` | Sets `Start = 4` for 16 safe unused/telemetry services (`DiagTrack`, `dmwappushservice`, `MapsBroker`, `RetailDemo`, `WerSvc`, `DPS`, `PhoneSvc`, `XblAuthManager`, `XblGameSave`, `XboxGipSvc`, `XboxNetApiSvc`, `lfsvc`, `WpcMonSvc`, `WalletService`, `SEMgrSvc`, `wisvc`) |
+| Telemetry Tasks | First Logon (`post-install.ps1`) | Disables 14 telemetry, CEIP, feedback, Family Safety, and sustainability tasks |
 | Developer Settings | Offline (`dev` profile) | Enables NTFS Long Paths (`LongPathsEnabled = 1`) and Developer Mode (`AllowDevelopmentWithoutDevLicense = 1`) |
 
 ## Driver Injection
