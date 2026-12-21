@@ -109,7 +109,7 @@ function Write-Header {
         [string]$Version = "0.6.0"
     )
 
-    Clear-Host
+    try { Clear-Host } catch {}
     Write-Host ""
     Write-Host "  ╔══════════════════════════════════════════════════════════════╗" -ForegroundColor Cyan
     Write-Host "  ║  BASE11  //  Post-Install Provisioning                       ║" -ForegroundColor Cyan

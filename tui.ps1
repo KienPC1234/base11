@@ -42,7 +42,7 @@ function Write-Banner {
         [int]$ActiveStep = 0
     )
 
-    Clear-Host
+    try { Clear-Host } catch {}
     $adminBadge = if ($IsAdmin) { "${AnsiGreen}● ADMIN${AnsiReset}" } else { "${AnsiYellow}● STANDARD${AnsiReset}" }
     $adkBadge   = if (-not [string]::IsNullOrWhiteSpace($OscdimgPath)) { "${AnsiGreen}● ADK READY${AnsiReset}" } else { "${AnsiRed}● ADK MISSING${AnsiReset}" }
 
