@@ -8,7 +8,20 @@ function Reset-Directory {
     )
 
     if (Test-Path -LiteralPath $Path) {
-        Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop
+        try {
+            Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop
+        } catch {
+            Write-Warning "[Image] Standard cleanup blocked on '$Path' (likely interrupted WIM mount). Running DISM /Cleanup-Mountpoints and ACL recovery..."
+            & dism.exe /Cleanup-Mountpoints 2>&1 | Out-Null
+            if (Test-Path -LiteralPath $Path) {
+                & takeown.exe /F $Path /R /D Y 2>&1 | Out-Null
+                & icacls.exe $Path /grant "*S-1-5-32-544:F" /T /C /Q 2>&1 | Out-Null
+                & cmd.exe /c "rd /s /q `"$Path`"" 2>&1 | Out-Null
+            }
+            if (Test-Path -LiteralPath $Path) {
+                Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop
+            }
+        }
     }
     New-Item -ItemType Directory -Path $Path -Force | Out-Null
 }
