@@ -162,9 +162,9 @@ function Invoke-BuildIso {
 
     Write-BuildProgress -Stage 4 -Percent 93 -Message "Building dual-boot ISO with oscdimg.exe..."
     Write-Output "[ISO] Building dual-boot (BIOS + UEFI) ISO: $outputPath"
-    $oscdimgProc = Start-Process -FilePath $Context.OscdimgPath -ArgumentList $argLine -NoNewWindow -Wait -PassThru
-    if ($oscdimgProc.ExitCode -ne 0) {
-        throw "oscdimg.exe failed with exit code $($oscdimgProc.ExitCode)."
+    $oscdimgCode = Invoke-OscdimgWithProgress -OscdimgPath $Context.OscdimgPath -ArgumentLine $argLine -Label "Building ISO"
+    if ($oscdimgCode -ne 0) {
+        throw "oscdimg.exe failed with exit code $oscdimgCode."
     }
 
     if (-not (Test-Path -LiteralPath $outputPath -PathType Leaf)) {
@@ -173,7 +173,7 @@ function Invoke-BuildIso {
 
     Write-BuildProgress -Stage 4 -Percent 98 -Message "Computing SHA-256 checksum..."
     Write-Output "[ISO] Computing SHA-256 checksum..."
-    $hash = (Get-FileHash -LiteralPath $outputPath -Algorithm SHA256).Hash
+    $hash = Get-FileSha256WithProgress -FilePath $outputPath -Label "Computing SHA-256"
     $shaFile = "$outputPath.sha256"
     $fileName = [System.IO.Path]::GetFileName($outputPath)
     "$hash  $fileName" | Set-Content -LiteralPath $shaFile -Encoding ASCII

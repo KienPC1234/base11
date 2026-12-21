@@ -148,6 +148,249 @@ function Invoke-DismClean {
     }
 }
 
+function Write-InlineProgressBar {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][int]$Percent,
+        [Parameter(Mandatory = $true)][string]$Label,
+        [string]$Extra = "",
+        [int]$SpinIndex = 0,
+        [switch]$Done,
+        [switch]$Failed,
+        [int]$BarWidth = 24
+    )
+
+    $gFull  = [string][char]0x2588
+    $gEmpty = [string][char]0x2591
+    $gDone  = [string][char]0x2713
+    $spinFrames = @(
+        [string][char]0x280B, [string][char]0x2819, [string][char]0x2839, [string][char]0x2838,
+        [string][char]0x283C, [string][char]0x2834, [string][char]0x2826, [string][char]0x2827,
+        [string][char]0x2807, [string][char]0x280F
+    )
+    $clamped = [math]::Max(0, [math]::Min(100, $Percent))
+    $filled = [int][math]::Floor(($clamped / 100.0) * $BarWidth)
+    $bar = ($gFull * $filled) + ($gEmpty * ($BarWidth - $filled))
+    $icon = if ($Failed) { "!" } elseif ($Done) { $gDone } else { $spinFrames[$SpinIndex % $spinFrames.Count] }
+    $suffix = if ([string]::IsNullOrWhiteSpace($Extra)) { $Label } else { "$Label ($Extra)" }
+    $text = ("`r  {0} [{1}] {2,3}%  {3,-40}" -f $icon, $bar, $clamped, $suffix)
+    if ($Done -or $Failed) {
+        [Console]::WriteLine($text)
+    } else {
+        [Console]::Write($text)
+    }
+}
+
+function Invoke-RobocopyWithProgress {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$SourceDir,
+        [Parameter(Mandatory = $true)][string]$DestDir,
+        [string]$Label = "Extracting ISO"
+    )
+
+    $isInteractive = $false
+    try { $isInteractive = (-not [Console]::IsOutputRedirected) -and ($null -ne $Host.UI.RawUI) } catch {}
+
+    $totalBytes = 0L
+    try {
+        $sum = (Get-ChildItem -LiteralPath $SourceDir -Recurse -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum
+        if ($null -ne $sum) { $totalBytes = [int64]$sum }
+    } catch {}
+    $totalGB = if ($totalBytes -gt 0) { [math]::Round(($totalBytes / 1GB), 2) } else { 0 }
+
+    $psi = [System.Diagnostics.ProcessStartInfo]::new()
+    $psi.FileName = "robocopy.exe"
+    $psi.Arguments = "`"$SourceDir`" `"$DestDir`" /E /NFL /NDL /NJH /NJS /NP /R:2 /W:2"
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.CreateNoWindow = $true
+
+    $proc = [System.Diagnostics.Process]::new()
+    $proc.StartInfo = $psi
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $spinIdx = 0
+    $lastEmitted = -10
+
+    try {
+        [void]$proc.Start()
+        $stdoutDrain = $proc.StandardOutput.ReadToEndAsync()
+        $stderrDrain = $proc.StandardError.ReadToEndAsync()
+
+        while (-not $proc.WaitForExit(200)) {
+            $copiedBytes = 0L
+            if ($totalBytes -gt 0 -and (Test-Path -LiteralPath $DestDir)) {
+                try {
+                    $cSum = (Get-ChildItem -LiteralPath $DestDir -Recurse -File -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum
+                    if ($null -ne $cSum) { $copiedBytes = [int64]$cSum }
+                } catch {}
+            }
+            $pct = if ($totalBytes -gt 0) { [int][math]::Min(99, [math]::Floor(($copiedBytes / [double]$totalBytes) * 100)) } else { 0 }
+            $copiedGB = [math]::Round(($copiedBytes / 1GB), 2)
+            $elapsed = $sw.Elapsed.ToString("mm\:ss")
+
+            if ($isInteractive) {
+                $extra = if ($totalBytes -gt 0) { "$copiedGB/$totalGB GB, $elapsed" } else { $elapsed }
+                Write-InlineProgressBar -Percent $pct -Label $Label -Extra $extra -SpinIndex $spinIdx
+                $spinIdx++
+            } elseif ($pct -ge ($lastEmitted + 4)) {
+                $lastEmitted = $pct
+                Write-Output ("[DISM_PCT][{0}][{1}]" -f $pct, $Label)
+            }
+        }
+
+        [void]$stdoutDrain.GetAwaiter().GetResult()
+        [void]$stderrDrain.GetAwaiter().GetResult()
+        $sw.Stop()
+        $elapsed = $sw.Elapsed.ToString("mm\:ss")
+
+        if ($isInteractive) {
+            $extra = if ($totalBytes -gt 0) { "$totalGB/$totalGB GB, $elapsed" } else { $elapsed }
+            Write-InlineProgressBar -Percent 100 -Label $Label -Extra $extra -Done:($proc.ExitCode -lt 8) -Failed:($proc.ExitCode -ge 8)
+        } elseif ($proc.ExitCode -lt 8) {
+            Write-Output ("[DISM_PCT][100][{0}]" -f $Label)
+        }
+
+        return $proc.ExitCode
+    } finally {
+        $proc.Dispose()
+    }
+}
+
+function Invoke-OscdimgWithProgress {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$OscdimgPath,
+        [Parameter(Mandatory = $true)][string]$ArgumentLine,
+        [string]$Label = "Building ISO"
+    )
+
+    $isInteractive = $false
+    try { $isInteractive = (-not [Console]::IsOutputRedirected) -and ($null -ne $Host.UI.RawUI) } catch {}
+
+    $psi = [System.Diagnostics.ProcessStartInfo]::new()
+    $psi.FileName = $OscdimgPath
+    $psi.Arguments = $ArgumentLine
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.CreateNoWindow = $true
+
+    $proc = [System.Diagnostics.Process]::new()
+    $proc.StartInfo = $psi
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $currentPct = 0
+    $lastEmitted = -10
+    $spinIdx = 0
+
+    try {
+        [void]$proc.Start()
+        $stderrTask = $proc.StandardError.ReadToEndAsync()
+        $reader = $proc.StandardOutput
+        $buf = [System.Text.StringBuilder]::new()
+        $charBuf = [char[]]::new(256)
+        $readTask = $reader.ReadAsync($charBuf, 0, $charBuf.Length)
+
+        while ($true) {
+            if ($readTask.Wait(120)) {
+                $count = $readTask.Result
+                if ($count -le 0) { break }
+                for ($i = 0; $i -lt $count; $i++) {
+                    $ch = $charBuf[$i]
+                    if ($ch -eq "`r" -or $ch -eq "`n") {
+                        if ($buf.Length -gt 0) {
+                            $line = $buf.ToString()
+                            [void]$buf.Clear()
+                            if ($line -match '(\d+)%\s*complete') {
+                                $pct = [int]$Matches[1]
+                                if ($pct -gt $currentPct) { $currentPct = $pct }
+                                if (-not $isInteractive -and ($currentPct -ge ($lastEmitted + 2) -or $currentPct -eq 100)) {
+                                    $lastEmitted = $currentPct
+                                    Write-Output ("[DISM_PCT][{0}][{1}]" -f $currentPct, $Label)
+                                }
+                            }
+                        }
+                    } else {
+                        [void]$buf.Append($ch)
+                    }
+                }
+                $readTask = $reader.ReadAsync($charBuf, 0, $charBuf.Length)
+            }
+
+            if ($isInteractive) {
+                Write-InlineProgressBar -Percent $currentPct -Label $Label -Extra ($sw.Elapsed.ToString("mm\:ss")) -SpinIndex $spinIdx
+                $spinIdx++
+            }
+        }
+
+        $proc.WaitForExit()
+        $sw.Stop()
+        $stderrText = $stderrTask.GetAwaiter().GetResult()
+
+        if ($isInteractive) {
+            $finalPct = if ($proc.ExitCode -eq 0) { 100 } else { $currentPct }
+            Write-InlineProgressBar -Percent $finalPct -Label $Label -Extra ($sw.Elapsed.ToString("mm\:ss")) -Done:($proc.ExitCode -eq 0) -Failed:($proc.ExitCode -ne 0)
+        } elseif ($proc.ExitCode -eq 0 -and $lastEmitted -lt 100) {
+            Write-Output ("[DISM_PCT][100][{0}]" -f $Label)
+        }
+
+        if (-not [string]::IsNullOrWhiteSpace($stderrText)) {
+            Write-Host "  [oscdimg] $($stderrText.Trim())" -ForegroundColor Yellow
+        }
+
+        return $proc.ExitCode
+    } finally {
+        $proc.Dispose()
+    }
+}
+
+function Get-FileSha256WithProgress {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$FilePath,
+        [string]$Label = "Computing SHA-256"
+    )
+
+    $isInteractive = $false
+    try { $isInteractive = (-not [Console]::IsOutputRedirected) -and ($null -ne $Host.UI.RawUI) } catch {}
+
+    $stream = [System.IO.File]::OpenRead($FilePath)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $buffer = [byte[]]::new(8MB)
+    $total = $stream.Length
+    $readTotal = 0L
+    $spinIdx = 0
+    $lastEmitted = -10
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+
+    try {
+        while (($bytesRead = $stream.Read($buffer, 0, $buffer.Length)) -gt 0) {
+            [void]$sha.TransformBlock($buffer, 0, $bytesRead, $null, 0)
+            $readTotal += $bytesRead
+            $pct = if ($total -gt 0) { [int][math]::Floor(($readTotal / [double]$total) * 100) } else { 100 }
+            if ($isInteractive) {
+                Write-InlineProgressBar -Percent $pct -Label $Label -Extra ($sw.Elapsed.ToString("mm\:ss")) -SpinIndex $spinIdx
+                $spinIdx++
+            } elseif ($pct -ge ($lastEmitted + 5)) {
+                $lastEmitted = $pct
+                Write-Output ("[DISM_PCT][{0}][{1}]" -f $pct, $Label)
+            }
+        }
+        [void]$sha.TransformFinalBlock($buffer, 0, 0)
+        $sw.Stop()
+        if ($isInteractive) {
+            Write-InlineProgressBar -Percent 100 -Label $Label -Extra ($sw.Elapsed.ToString("mm\:ss")) -Done
+        } elseif ($lastEmitted -lt 100) {
+            Write-Output ("[DISM_PCT][100][{0}]" -f $Label)
+        }
+        return ([System.BitConverter]::ToString($sha.Hash).Replace("-", ""))
+    } finally {
+        $sha.Dispose()
+        $stream.Dispose()
+    }
+}
+
 function Test-IsAdministrator {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     $principal = [Security.Principal.WindowsPrincipal]::new($identity)

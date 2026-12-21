@@ -504,13 +504,23 @@ function Invoke-ApplyTweaks {
         $removedCount = 0
         $skippedCount = 0
 
+        $totalTargets = $MergedProfile.remove_appx.Count
+        $targetIdx = 0
+        $isInteractive = $false
+        try { $isInteractive = (-not [Console]::IsOutputRedirected) -and ($null -ne $Host.UI.RawUI) } catch {}
+
         foreach ($target in $MergedProfile.remove_appx) {
+            $targetIdx++
+            $pct = [int][math]::Floor(($targetIdx / [double]$totalTargets) * 100)
+            if ($isInteractive) {
+                Write-InlineProgressBar -Percent $pct -Label "Removing Appx" -Extra "$targetIdx/$totalTargets" -SpinIndex $targetIdx
+            }
+
             $matches = @($provisioned | Where-Object {
                     $_.DisplayName -ieq $target -or $_.PackageName -like "*$target*"
                 })
 
             if ($matches.Count -eq 0) {
-                Write-Output "[Appx] Skip (not found): $target"
                 $skippedCount++
                 continue
             }
@@ -518,27 +528,36 @@ function Invoke-ApplyTweaks {
             foreach ($pkg in $matches) {
                 try {
                     Remove-AppxProvisionedPackage -Path $mountDir -PackageName $pkg.PackageName -ErrorAction Stop | Out-Null
-                    Write-Output "[Appx] Removed: $($pkg.PackageName)"
                     $removedCount++
                 } catch {
+                    if ($isInteractive) { [Console]::WriteLine("") }
                     Write-Warning "[Appx] Failed to remove $($pkg.PackageName): $($_.Exception.Message)"
                 }
             }
+        }
+        if ($isInteractive) {
+            Write-InlineProgressBar -Percent 100 -Label "Removing Appx" -Extra "removed=$removedCount, skip=$skippedCount" -Done
         }
 
         Write-Output "[Appx] Summary: removed=$removedCount, skipped=$skippedCount"
     }
 
     Write-BuildProgress -Stage 3 -Percent 58 -Message "Configuring optional Windows features..."
-    # 2. Enable optional Windows features (offline only)
+    # 2. Enable optional Windows features (offline only, with live DISM progress)
     if ($MergedProfile.enable_features.Count -gt 0) {
         foreach ($feature in $MergedProfile.enable_features) {
-            try {
-                Write-Output "[Features] Enabling offline feature: $feature"
-                Enable-WindowsOptionalFeature -Path $mountDir -FeatureName $feature -All -NoRestart -ErrorAction Stop | Out-Null
+            Write-Output "[Features] Enabling offline feature: $feature"
+            $featCode = Invoke-DismClean -Arguments @(
+                "/Image:$mountDir",
+                "/Enable-Feature",
+                "/FeatureName:$feature",
+                "/All",
+                "/NoRestart"
+            ) -Label "Enabling $feature"
+            if ($featCode -eq 0) {
                 Write-Output "[Features] Enabled: $feature"
-            } catch {
-                Write-Warning "[Features] Could not enable '$feature' offline (may require external source/FoD): $($_.Exception.Message)"
+            } else {
+                Write-Warning "[Features] Could not enable '$feature' offline (exit code $featCode; may require external source/FoD)."
             }
         }
     } else {

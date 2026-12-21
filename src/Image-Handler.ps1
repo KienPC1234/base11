@@ -169,9 +169,9 @@ function Mount-AndPrepareImage {
 
     Write-BuildProgress -Stage 2 -Percent 24 -Message "Extracting ISO contents to working directory..."
     Write-Output "[Image] Copying ISO contents to $extractDir..."
-    & robocopy.exe $sourceRoot $extractDir /E /NFL /NDL /NJH /NJS /NP /R:2 /W:2 | Out-Null
-    if ($LASTEXITCODE -ge 8) {
-        throw "Robocopy failed with exit code $LASTEXITCODE while extracting ISO contents."
+    $rcCode = Invoke-RobocopyWithProgress -SourceDir $sourceRoot -DestDir $extractDir -Label "Extracting ISO"
+    if ($rcCode -ge 8) {
+        throw "Robocopy failed with exit code $rcCode while extracting ISO contents."
     }
 
     Write-Output "[Image] Clearing read-only attributes on extracted files..."
