@@ -90,20 +90,29 @@ $context = @{
 $exitCode = 0
 
 try {
-    Write-Output "base11 v0.6.1 - Offline Windows 11 26H2 Customizer"
-    Write-Output "Log file    : $logFile"
-    Write-Output "Profile     : $Profile"
-    Write-Output "Edition     : $Edition"
-    Write-Output "Source ISO  : $resolvedIsoPath"
-    Write-Output "WorkDir     : $WorkDir"
-    Write-Output "DriversPath : $DriversPath"
-    Write-Output "OutputPath  : $OutputPath"
-    Write-Output "UseEsd      : $([bool]$UseEsd)"
+    try {
+        [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+        $host.UI.RawUI.WindowTitle = "base11 // Building $Profile ($Edition)"
+    } catch {}
+
+    $gTL = [string][char]0x2554; $gTR = [string][char]0x2557
+    $gBL = [string][char]0x255A; $gBR = [string][char]0x255D
+    $gDH = [string][char]0x2550; $gDV = [string][char]0x2551
+    $bar = $gDH * 66
+    $modeLabel = if ($DryRun) { "DryRun" } elseif ($UseEsd) { "Build (ESD)" } else { "Build (WIM)" }
+
+    Write-Host ""
+    Write-Host "  $gTL$bar$gTR" -ForegroundColor Cyan
+    Write-Host "  $gDV  BASE11  //  Windows 11 26H2 Offline ISO Builder        v0.6.1  $gDV" -ForegroundColor Cyan
+    Write-Host "  $gBL$bar$gBR" -ForegroundColor Cyan
+    Write-Host ("   Profile : {0,-12}  Edition : {1,-20}  Mode : {2}" -f $Profile, $Edition, $modeLabel) -ForegroundColor White
+    Write-Host ("   Source  : {0}" -f $resolvedIsoPath) -ForegroundColor DarkGray
+    Write-Host ("   Output  : {0}" -f $OutputPath) -ForegroundColor DarkGray
+    Write-Host ("   Log     : {0}" -f $logFile) -ForegroundColor DarkGray
     if (-not [string]::IsNullOrWhiteSpace($resolvedCustomPackagesPath)) {
-        Write-Output "CustomPkgs  : $resolvedCustomPackagesPath"
+        Write-Host ("   Pkgs    : {0}" -f $resolvedCustomPackagesPath) -ForegroundColor DarkGray
     }
-    Write-Output "Mode        : $(if ($DryRun) { 'DryRun' } else { 'Build' })"
-    Write-Output ""
+    Write-Host ""
 
     # Step 1: Environment check (Stage 1: 0% -> 15%)
     Write-BuildProgress -Stage 1 -Percent 0 -Message "Starting base11 v0.6.1 build pipeline..."

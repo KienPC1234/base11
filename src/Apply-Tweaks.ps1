@@ -285,9 +285,14 @@ function Invoke-InjectOfflineDrivers {
     }
 
     Write-Output "[Drivers] Injecting $infCount .inf driver(s) from '$DriverDir' ($Label) into $MountDir..."
-    & dism.exe "/Image:$MountDir" /Add-Driver "/Driver:$DriverDir" /Recurse | Out-Host
-    if ($LASTEXITCODE -ne 0) {
-        Write-Warning "[Drivers] DISM /Add-Driver ($Label) returned exit code $LASTEXITCODE"
+    $dismCode = Invoke-DismClean -Arguments @(
+        "/Image:$MountDir",
+        "/Add-Driver",
+        "/Driver:$DriverDir",
+        "/Recurse"
+    ) -Label "Injecting $Label drivers"
+    if ($dismCode -ne 0) {
+        Write-Warning "[Drivers] DISM /Add-Driver ($Label) returned exit code $dismCode"
     } else {
         Write-Output "[Drivers] Successfully injected $Label drivers."
     }
@@ -582,9 +587,13 @@ function Invoke-ApplyTweaks {
     Write-BuildProgress -Stage 3 -Percent 74 -Message "Running offline DISM component cleanup..."
     # 6. Component store cleanup (strictly offline)
     Write-Output "[DISM] Running offline component cleanup on $mountDir..."
-    & dism.exe "/Image:$mountDir" /Cleanup-Image /StartComponentCleanup | Out-Host
-    if ($LASTEXITCODE -ne 0) {
-        Write-Warning "[DISM] /StartComponentCleanup returned exit code $LASTEXITCODE"
+    $dismCode = Invoke-DismClean -Arguments @(
+        "/Image:$mountDir",
+        "/Cleanup-Image",
+        "/StartComponentCleanup"
+    ) -Label "Cleaning component store"
+    if ($dismCode -ne 0) {
+        Write-Warning "[DISM] /StartComponentCleanup returned exit code $dismCode"
     }
     Write-BuildProgress -Stage 3 -Percent 80 -Message "Offline image tweaks and cleanup completed."
 }

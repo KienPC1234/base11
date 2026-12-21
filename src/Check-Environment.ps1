@@ -12,6 +12,115 @@ function Write-BuildProgress {
     Write-Output ("[STAGE {0}/4][{1}%] {2}" -f $Stage, $Percent, $Message)
 }
 
+function Invoke-DismClean {
+    <#
+    .SYNOPSIS
+        Runs dism.exe offline while collapsing its [=== 12.0% ] progress spam into a single-line in-place bar.
+    .DESCRIPTION
+        Reads DISM stdout asynchronously, filters out raw progress frames so logs stay clean,
+        and renders a compact pure-ASCII Unicode progress bar on a single console line when interactive.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string[]]$Arguments,
+        [string]$Label = "DISM operation"
+    )
+
+    # Safety guard: reject online servicing unconditionally
+    $forbiddenFlag = '/' + 'Online'
+    foreach ($arg in $Arguments) {
+        if ($arg -ieq $forbiddenFlag) {
+            throw "Safety violation: online DISM servicing is strictly forbidden in base11."
+        }
+    }
+
+    $gFull  = [string][char]0x2588
+    $gEmpty = [string][char]0x2591
+    $barWidth = 24
+    $isInteractive = $false
+    try {
+        $isInteractive = (-not [Console]::IsOutputRedirected) -and ($null -ne $Host.UI.RawUI)
+    } catch {
+        $isInteractive = $false
+    }
+
+    $psi = [System.Diagnostics.ProcessStartInfo]::new()
+    $psi.FileName = "dism.exe"
+    $psi.Arguments = (($Arguments | ForEach-Object {
+                if ($_ -match '\s' -and -not ($_ -match '^".*"$')) { "`"$_`"" } else { $_ }
+            }) -join " ")
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.CreateNoWindow = $true
+
+    $proc = [System.Diagnostics.Process]::new()
+    $proc.StartInfo = $psi
+
+    $progressRegex = '^\s*\[=*\s*(\d+(?:\.\d+)?)%\s*=*\]\s*$'
+    $noiseRegex = '^(Deployment Image Servicing and Management tool|Version:\s*\d|Image Version:\s*\d|\s*$)'
+    $lastPct = -1
+    $errorLines = [System.Collections.Generic.List[string]]::new()
+
+    try {
+        [void]$proc.Start()
+        $stderrTask = $proc.StandardError.ReadToEndAsync()
+        $reader = $proc.StandardOutput
+        $buf = [System.Text.StringBuilder]::new()
+
+        while (-not $reader.EndOfStream) {
+            $chInt = $reader.Read()
+            if ($chInt -lt 0) { break }
+            $ch = [char]$chInt
+            if ($ch -eq "`r" -or $ch -eq "`n") {
+                if ($buf.Length -gt 0) {
+                    $line = $buf.ToString()
+                    [void]$buf.Clear()
+
+                    if ($line -match $progressRegex) {
+                        $pct = [int][math]::Floor([double]$Matches[1])
+                        if ($pct -ne $lastPct) {
+                            $lastPct = $pct
+                            if ($isInteractive) {
+                                $filled = [int][math]::Floor(($pct / 100.0) * $barWidth)
+                                $bar = ($gFull * $filled) + ($gEmpty * ($barWidth - $filled))
+                                [Console]::Write(("`r  [DISM] [{0}] {1,3}%  {2,-38}" -f $bar, $pct, $Label))
+                            }
+                        }
+                    } elseif ($line -notmatch $noiseRegex) {
+                        if ($line -match '(?i)error|failed|warning') {
+                            $errorLines.Add($line.Trim())
+                        }
+                    }
+                }
+            } else {
+                [void]$buf.Append($ch)
+            }
+        }
+
+        $proc.WaitForExit()
+        $stderrText = $stderrTask.GetAwaiter().GetResult()
+
+        if ($isInteractive -and $lastPct -ge 0) {
+            $finalPct = if ($proc.ExitCode -eq 0) { 100 } else { $lastPct }
+            $filled = [int][math]::Floor(($finalPct / 100.0) * $barWidth)
+            $bar = ($gFull * $filled) + ($gEmpty * ($barWidth - $filled))
+            [Console]::WriteLine(("`r  [DISM] [{0}] {1,3}%  {2,-38}" -f $bar, $finalPct, $Label))
+        }
+
+        foreach ($errLine in $errorLines) {
+            Write-Host "  [DISM] $errLine" -ForegroundColor Yellow
+        }
+        if (-not [string]::IsNullOrWhiteSpace($stderrText)) {
+            Write-Host "  [DISM stderr] $($stderrText.Trim())" -ForegroundColor Yellow
+        }
+
+        return $proc.ExitCode
+    } finally {
+        $proc.Dispose()
+    }
+}
+
 function Test-IsAdministrator {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     $principal = [Security.Principal.WindowsPrincipal]::new($identity)

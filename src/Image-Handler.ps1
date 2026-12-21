@@ -80,9 +80,9 @@ function Invoke-SafeCleanup {
     if ($shouldDiscard) {
         try {
             Write-Output "[Cleanup] Discarding mounted offline image at: $mountDir"
-            & dism.exe /Unmount-Image "/MountDir:$mountDir" /Discard | Out-Host
-            if ($LASTEXITCODE -ne 0) {
-                Write-Warning "[Cleanup] DISM /Unmount-Image /Discard exited with code $LASTEXITCODE"
+            $dismCode = Invoke-DismClean -Arguments @("/Unmount-Image", "/MountDir:$mountDir", "/Discard") -Label "Discarding install.wim"
+            if ($dismCode -ne 0) {
+                Write-Warning "[Cleanup] DISM /Unmount-Image /Discard exited with code $dismCode"
             }
         } catch {
             Write-Warning "[Cleanup] Error discarding mounted image: $($_.Exception.Message)"
@@ -105,9 +105,9 @@ function Invoke-SafeCleanup {
     if ($shouldDiscardBoot) {
         try {
             Write-Output "[Cleanup] Discarding mounted boot.wim image at: $bootMountDir"
-            & dism.exe /Unmount-Image "/MountDir:$bootMountDir" /Discard | Out-Host
-            if ($LASTEXITCODE -ne 0) {
-                Write-Warning "[Cleanup] DISM /Unmount-Image /Discard (boot.wim) exited with code $LASTEXITCODE"
+            $dismCode = Invoke-DismClean -Arguments @("/Unmount-Image", "/MountDir:$bootMountDir", "/Discard") -Label "Discarding boot.wim"
+            if ($dismCode -ne 0) {
+                Write-Warning "[Cleanup] DISM /Unmount-Image /Discard (boot.wim) exited with code $dismCode"
             }
         } catch {
             Write-Warning "[Cleanup] Error discarding mounted boot.wim image: $($_.Exception.Message)"
@@ -202,9 +202,16 @@ function Mount-AndPrepareImage {
         Remove-Item -LiteralPath $exportedWim -Force
     }
 
-    & dism.exe /Export-Image "/SourceImageFile:$sourceImagePath" "/SourceIndex:$($targetImage.ImageIndex)" "/DestinationImageFile:$exportedWim" /Compress:max /CheckIntegrity | Out-Host
-    if ($LASTEXITCODE -ne 0) {
-        throw "DISM /Export-Image failed with exit code $LASTEXITCODE."
+    $dismCode = Invoke-DismClean -Arguments @(
+        "/Export-Image",
+        "/SourceImageFile:$sourceImagePath",
+        "/SourceIndex:$($targetImage.ImageIndex)",
+        "/DestinationImageFile:$exportedWim",
+        "/Compress:max",
+        "/CheckIntegrity"
+    ) -Label "Exporting $edition"
+    if ($dismCode -ne 0) {
+        throw "DISM /Export-Image failed with exit code $dismCode."
     }
 
     Remove-Item -LiteralPath $sourceImagePath -Force
@@ -214,9 +221,14 @@ function Mount-AndPrepareImage {
     $Context.WimPath = $installWim
     Write-BuildProgress -Stage 2 -Percent 40 -Message "Mounting offline WIM image..."
     Write-Output "[Image] Mounting offline WIM image ($installWim, index 1) to $mountDir..."
-    & dism.exe /Mount-Image "/ImageFile:$installWim" /Index:1 "/MountDir:$mountDir" | Out-Host
-    if ($LASTEXITCODE -ne 0) {
-        throw "DISM /Mount-Image failed with exit code $LASTEXITCODE."
+    $dismCode = Invoke-DismClean -Arguments @(
+        "/Mount-Image",
+        "/ImageFile:$installWim",
+        "/Index:1",
+        "/MountDir:$mountDir"
+    ) -Label "Mounting install.wim"
+    if ($dismCode -ne 0) {
+        throw "DISM /Mount-Image failed with exit code $dismCode."
     }
 
     $Context.ImageMounted = $true
@@ -237,9 +249,13 @@ function Dismount-AndCommitImage {
 
     Write-BuildProgress -Stage 4 -Percent 82 -Message "Committing and unmounting offline WIM image..."
     Write-Output "[Image] Committing and unmounting offline image at $($Context.MountDir)..."
-    & dism.exe /Unmount-Image "/MountDir:$($Context.MountDir)" /Commit | Out-Host
-    if ($LASTEXITCODE -ne 0) {
-        throw "DISM /Unmount-Image /Commit failed with exit code $LASTEXITCODE."
+    $dismCode = Invoke-DismClean -Arguments @(
+        "/Unmount-Image",
+        "/MountDir:$($Context.MountDir)",
+        "/Commit"
+    ) -Label "Committing install.wim"
+    if ($dismCode -ne 0) {
+        throw "DISM /Unmount-Image /Commit failed with exit code $dismCode."
     }
 
     $Context.ImageMounted = $false
@@ -269,9 +285,16 @@ function Convert-WimToEsd {
     Write-Output "[ESD] Starting recovery compression: $installWim -> $installEsd"
     Write-Output "[ESD] Note: /Compress:recovery is CPU-intensive and typically takes several extra minutes."
 
-    & dism.exe /Export-Image "/SourceImageFile:$installWim" /SourceIndex:1 "/DestinationImageFile:$installEsd" /Compress:recovery /CheckIntegrity | Out-Host
-    if ($LASTEXITCODE -ne 0) {
-        throw "DISM /Export-Image (ESD compression) failed with exit code $LASTEXITCODE."
+    $dismCode = Invoke-DismClean -Arguments @(
+        "/Export-Image",
+        "/SourceImageFile:$installWim",
+        "/SourceIndex:1",
+        "/DestinationImageFile:$installEsd",
+        "/Compress:recovery",
+        "/CheckIntegrity"
+    ) -Label "Compressing install.esd"
+    if ($dismCode -ne 0) {
+        throw "DISM /Export-Image (ESD compression) failed with exit code $dismCode."
     }
 
     Remove-Item -LiteralPath $installWim -Force
@@ -312,29 +335,43 @@ function Invoke-InjectBootDrivers {
     Reset-Directory -Path $bootMountDir
 
     Write-Output "[Drivers] Mounting boot.wim (index $BootWimIndex) to $bootMountDir..."
-    & dism.exe /Mount-Image "/ImageFile:$bootWim" "/Index:$BootWimIndex" "/MountDir:$bootMountDir" | Out-Host
-    if ($LASTEXITCODE -ne 0) {
-        throw "DISM /Mount-Image for boot.wim failed with exit code $LASTEXITCODE."
+    $dismCode = Invoke-DismClean -Arguments @(
+        "/Mount-Image",
+        "/ImageFile:$bootWim",
+        "/Index:$BootWimIndex",
+        "/MountDir:$bootMountDir"
+    ) -Label "Mounting boot.wim"
+    if ($dismCode -ne 0) {
+        throw "DISM /Mount-Image for boot.wim failed with exit code $dismCode."
     }
     $Context.BootImageMounted = $true
 
     try {
         Write-Output "[Drivers] Injecting $($infFiles.Count) storage/boot .inf driver(s) into boot.wim..."
-        & dism.exe "/Image:$bootMountDir" /Add-Driver "/Driver:$bootDriversDir" /Recurse | Out-Host
-        if ($LASTEXITCODE -ne 0) {
-            Write-Warning "[Drivers] DISM /Add-Driver (boot.wim) returned exit code $LASTEXITCODE"
+        $dismCode = Invoke-DismClean -Arguments @(
+            "/Image:$bootMountDir",
+            "/Add-Driver",
+            "/Driver:$bootDriversDir",
+            "/Recurse"
+        ) -Label "Injecting boot drivers"
+        if ($dismCode -ne 0) {
+            Write-Warning "[Drivers] DISM /Add-Driver (boot.wim) returned exit code $dismCode"
         }
 
         Write-Output "[Drivers] Committing boot.wim..."
-        & dism.exe /Unmount-Image "/MountDir:$bootMountDir" /Commit | Out-Host
-        if ($LASTEXITCODE -ne 0) {
-            throw "DISM /Unmount-Image /Commit for boot.wim failed with exit code $LASTEXITCODE."
+        $dismCode = Invoke-DismClean -Arguments @(
+            "/Unmount-Image",
+            "/MountDir:$bootMountDir",
+            "/Commit"
+        ) -Label "Committing boot.wim"
+        if ($dismCode -ne 0) {
+            throw "DISM /Unmount-Image /Commit for boot.wim failed with exit code $dismCode."
         }
         $Context.BootImageMounted = $false
         Write-Output "[Drivers] boot.wim driver injection completed."
     } catch {
         if ($Context.BootImageMounted) {
-            & dism.exe /Unmount-Image "/MountDir:$bootMountDir" /Discard | Out-Host
+            [void](Invoke-DismClean -Arguments @("/Unmount-Image", "/MountDir:$bootMountDir", "/Discard") -Label "Discarding boot.wim")
             $Context.BootImageMounted = $false
         }
         throw
