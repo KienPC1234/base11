@@ -63,6 +63,9 @@ function Get-MergedProfile {
     $enableFeatures = [System.Collections.Generic.List[string]]::new()
     $seenFeatures = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 
+    $disableFeatures = [System.Collections.Generic.List[string]]::new()
+    $seenDisableFeatures = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+
     $disableServices = [System.Collections.Generic.List[string]]::new()
     $seenServices = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 
@@ -86,6 +89,9 @@ function Get-MergedProfile {
         }
         if ($null -ne $p.PSObject.Properties["enable_features"]) {
             Add-UniqueValues -TargetList $enableFeatures -SeenSet $seenFeatures -Values @($p.enable_features)
+        }
+        if ($null -ne $p.PSObject.Properties["disable_features"]) {
+            Add-UniqueValues -TargetList $disableFeatures -SeenSet $seenDisableFeatures -Values @($p.disable_features)
         }
         if ($null -ne $p.PSObject.Properties["disable_services"]) {
             Add-UniqueValues -TargetList $disableServices -SeenSet $seenServices -Values @($p.disable_services)
@@ -145,6 +151,7 @@ function Get-MergedProfile {
         branding                = [pscustomobject]$brandingMerged
         remove_appx             = $removeAppx.ToArray()
         enable_features         = $enableFeatures.ToArray()
+        disable_features        = $disableFeatures.ToArray()
         disable_services        = $disableServices.ToArray()
         disable_scheduled_tasks = $disableTasks.ToArray()
         registry_tweaks         = @($tweaksByKey.Values)
@@ -561,7 +568,27 @@ function Invoke-ApplyTweaks {
             }
         }
     } else {
-        Write-Output "[Features] No optional features configured for this profile."
+        Write-Output "[Features] No optional features configured to enable for this profile."
+    }
+
+    # 2b. Disable and remove unwanted optional features offline (e.g. Recall)
+    if ($null -ne $MergedProfile.PSObject.Properties["disable_features"] -and $MergedProfile.disable_features.Count -gt 0) {
+        foreach ($feature in $MergedProfile.disable_features) {
+            if ([string]::IsNullOrWhiteSpace($feature)) { continue }
+            Write-Output "[Features] Removing offline optional feature: $feature"
+            $remCode = Invoke-DismClean -Arguments @(
+                "/Image:$mountDir",
+                "/Disable-Feature",
+                "/FeatureName:$feature",
+                "/Remove",
+                "/NoRestart"
+            ) -Label "Removing $feature"
+            if ($remCode -eq 0) {
+                Write-Output "[Features] Removed: $feature"
+            } else {
+                Write-Output "[Features] Skip removing '$feature' (not present or already removed, code $remCode)."
+            }
+        }
     }
 
     Write-BuildProgress -Stage 3 -Percent 66 -Message "Applying offline registry tweaks, branding, and service settings..."

@@ -163,6 +163,10 @@ try {
         if ($mergedProfile.enable_features.Count -gt 0) {
             Write-Output "  $($mergedProfile.enable_features -join ', ')"
         }
+        Write-Output "Disabled features   : $($mergedProfile.disable_features.Count)"
+        if ($mergedProfile.disable_features.Count -gt 0) {
+            Write-Output "  $($mergedProfile.disable_features -join ', ')"
+        }
         Write-Output "Disabled services   : $($mergedProfile.disable_services.Count)"
         if ($mergedProfile.disable_services.Count -gt 0) {
             Write-Output "  $($mergedProfile.disable_services -join ', ')"

@@ -38,12 +38,16 @@
     "Microsoft.549981C3F5F10",
     "Microsoft.MicrosoftOfficeHub",
     "Microsoft.Copilot",
+    "Microsoft.Windows.Ai.Copilot.Provider",
     "Microsoft.Windows.DevHome",
     "MicrosoftWindows.CrossDevice",
     "Microsoft.Whiteboard",
     "MSTeams"
   ],
   "enable_features": [],
+  "disable_features": [
+    "Recall"
+  ],
   "disable_services": [
     "DiagTrack",
     "dmwappushservice",
@@ -349,6 +353,94 @@
       "type": "DWord",
       "value": 0,
       "description": "Prevent Windows Recall enablement"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Windows\\WindowsAI",
+      "name": "TurnOffSavingSnapshots",
+      "type": "DWord",
+      "value": 1,
+      "description": "Disable saving Windows Recall snapshots"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Windows\\WindowsAI",
+      "name": "DisableClickToDo",
+      "type": "DWord",
+      "value": 1,
+      "description": "Disable Windows 11 Click to Do AI overlay (machine policy)"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Policies\\Microsoft\\Windows\\WindowsAI",
+      "name": "DisableClickToDo",
+      "type": "DWord",
+      "value": 1,
+      "description": "Disable Windows 11 Click to Do AI overlay (default user policy)"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Windows\\WindowsAI",
+      "name": "DisableSettingsAgent",
+      "type": "DWord",
+      "value": 1,
+      "description": "Disable AI Agent in Windows Settings"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\WindowsNotepad",
+      "name": "DisableAIFeatures",
+      "type": "DWord",
+      "value": 1,
+      "description": "Disable AI rewrite and summarize features in Windows Notepad"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Microsoft\\Windows\\CurrentVersion\\Policies\\Paint",
+      "name": "DisableCocreator",
+      "type": "DWord",
+      "value": 1,
+      "description": "Disable Paint Cocreator AI"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Microsoft\\Windows\\CurrentVersion\\Policies\\Paint",
+      "name": "DisableImageCreator",
+      "type": "DWord",
+      "value": 1,
+      "description": "Disable Paint Image Creator AI"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Microsoft\\Windows\\CurrentVersion\\Policies\\Paint",
+      "name": "DisableGenerativeFill",
+      "type": "DWord",
+      "value": 1,
+      "description": "Disable Paint Generative Fill AI"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Microsoft\\Windows\\CurrentVersion\\Policies\\Paint",
+      "name": "DisableGenerativeErase",
+      "type": "DWord",
+      "value": 1,
+      "description": "Disable Paint Generative Erase AI"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Edge",
+      "name": "HubsSidebarEnabled",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable Edge Copilot sidebar if Edge is ever reinstalled"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Edge",
+      "name": "CopilotPageContext",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable Edge Copilot page context access"
     },
     {
       "hive": "SOFTWARE",
