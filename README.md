@@ -10,7 +10,7 @@ Profiles are data-driven JSON files under `profiles/` with single-inheritance su
 
 | Profile | Extends | Optional Features Enabled | Extra Registry / UX Tweaks | Winget Packages (First Logon) |
 | --- | --- | --- | --- | --- |
-| `base` | None | None | AI/Copilot/Recall/Widgets/Telemetry off, OneDrive setup removed, Update no auto-reboot, Classic Context Menu, Fast Startup off, 5 safe services disabled | `7zip.7zip`, `Microsoft.VCRedist.2015+.x64` |
+| `base` | None | None | AI/Copilot/Recall/Widgets/Telemetry off, OneDrive setup removed, Update no auto-reboot, Classic Context Menu, Fast Startup off, 16 safe services disabled, minimal Start pins, Edge browser removed (WebView2 preserved) | `7zip.7zip`, `Microsoft.VCRedist.2015+.x64`, `Mozilla.Firefox` |
 | `dev` | `base` | `Microsoft-Windows-Subsystem-Linux`, `VirtualMachinePlatform` | NTFS Long Paths, Developer Mode | Base + `Git.Git`, `Microsoft.VisualStudioCode`, `Microsoft.WindowsTerminal`, `Microsoft.PowerShell`, `Docker.DockerDesktop`, `OpenJS.NodeJS.LTS`, `Python.Python.3.12`, `BurntSushi.ripgrep.MSVC`, `junegunn.fzf` |
 | `tech` | `base` | `TelnetClient` | Inherits `base` | Base + `Notepad++.Notepad++`, `Sysinternals.Suite`, `WiresharkFoundation.Wireshark`, `PuTTY.PuTTY`, `WinSCP.WinSCP`, `Rufus.Rufus`, `CrystalDewWorld.CrystalDiskInfo`, `voidtools.Everything` |
 
@@ -69,6 +69,7 @@ Outputs are written to `output/Base11_26H2_<Profile>.iso` along with a `.sha256`
 | `-OutputPath` | No | `.\output\Base11_26H2_<Profile>.iso` | Destination path for the rebuilt ISO |
 | `-CustomPackagesPath` | No | `""` | Optional JSON manifest overriding the profile's `winget_packages` list |
 | `-DriversPath` | No | `.\drivers` | Root directory containing `boot\` and `install\` driver folders |
+| `-UseEsd` | No | `$false` | Re-compress `install.wim` to `install.esd` (`/Compress:recovery`) for smaller ISO size |
 | `-DryRun` | No | `$false` | Validate environment and print the merged plan without mounting or modifying images |
 
 ## Deep Optimizations (v0.3.0)
@@ -140,8 +141,11 @@ src/
   Apply-Tweaks.ps1         Profile merge, Appx removal, optional features, offline registry, cleanup
   Build-Iso.ps1            Staging autounattend/OEM payload, dual-boot ISO build, SHA-256 report
 templates/
-  autounattend.xml         Windows 11 x64 unattended answer file
-  post-install.ps1         First-logon winget package installer
+  autounattend.xml         Windows 11 x64 unattended answer file (edition-matched generic key)
+  post-install.ps1         Fault-tolerant first-logon provisioning and winget installer
+scripts/
+  Test-VM.ps1              Auto-detects Hyper-V Gen 2 or VMware Workstation to spin up test VMs
+  Benchmark-Base11.ps1     Read-only footprint and verification reporter (staged to C:\Base11\)
 ```
 
 ## Disclaimer

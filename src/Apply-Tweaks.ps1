@@ -218,7 +218,16 @@ function Invoke-OfflineRegistryTweaks {
                     continue
                 }
 
+                $onlyIfExists = $false
+                if ($null -ne $tweak.PSObject.Properties["only_if_exists"]) {
+                    $onlyIfExists = [bool]$tweak.only_if_exists
+                }
+
                 if (-not (Test-Path -LiteralPath $fullKeyPath)) {
+                    if ($onlyIfExists) {
+                        Write-Output "[Registry] Skip (key not found): $mountKey\$($tweak.path)"
+                        continue
+                    }
                     New-Item -Path $fullKeyPath -Force | Out-Null
                 }
 
@@ -228,14 +237,21 @@ function Invoke-OfflineRegistryTweaks {
             }
         } finally {
             Write-Output "[Registry] Unloading hive $mountKey"
-            [GC]::Collect()
-            [GC]::WaitForPendingFinalizers()
-            Start-Sleep -Milliseconds 300
-            & reg.exe unload $mountKey | Out-Host
-            if ($LASTEXITCODE -eq 0) {
+            $unloaded = $false
+            for ($attempt = 1; $attempt -le 3; $attempt++) {
+                [GC]::Collect()
+                [GC]::WaitForPendingFinalizers()
+                Start-Sleep -Milliseconds 500
+                & reg.exe unload $mountKey | Out-Host
+                if ($LASTEXITCODE -eq 0) {
+                    $unloaded = $true
+                    break
+                }
+            }
+            if ($unloaded) {
                 [void]$Context.LoadedHives.Remove($mountKey)
             } else {
-                Write-Warning "[Registry] reg unload exited with code $LASTEXITCODE for $mountKey; fail-safe cleanup will retry."
+                Write-Warning "[Registry] reg unload failed after 3 attempts for $mountKey; fail-safe cleanup will retry."
             }
         }
     }
@@ -400,7 +416,7 @@ function Get-BrandingTweaksList {
     return $tweaks.ToArray()
 }
 
-function Invoke-BrandingTweaks {
+function Copy-BrandingAssets {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory = $true)][hashtable]$Context,
@@ -457,12 +473,6 @@ function Invoke-BrandingTweaks {
         } else {
             Write-Warning "[Branding] Lockscreen image not found: $srcLs"
         }
-    }
-
-    $brandingTweaks = Get-BrandingTweaksList -Context $Context -MergedProfile $MergedProfile
-    if ($brandingTweaks.Count -gt 0) {
-        Write-Output "[Branding] Applying $($brandingTweaks.Count) branding/theme registry tweak(s)..."
-        Invoke-OfflineRegistryTweaks -Context $Context -Tweaks $brandingTweaks
     }
 }
 
@@ -530,8 +540,11 @@ function Invoke-ApplyTweaks {
         Write-Output "[Features] No optional features configured for this profile."
     }
 
-    Write-BuildProgress -Stage 3 -Percent 66 -Message "Applying offline registry tweaks and disabling unused services..."
-    # 3. Apply offline registry tweaks + safe disabled services
+    Write-BuildProgress -Stage 3 -Percent 66 -Message "Applying offline registry tweaks, branding, and service settings..."
+    # 3. Stage branding assets (wallpaper, lockscreen, OEM logo)
+    Copy-BrandingAssets -Context $Context -MergedProfile $MergedProfile
+
+    # 4. Single-pass offline registry tweaks (profile + disabled services + branding)
     $combinedTweaks = [System.Collections.Generic.List[object]]::new()
     foreach ($t in @($MergedProfile.registry_tweaks)) {
         $combinedTweaks.Add($t)
@@ -542,20 +555,21 @@ function Invoke-ApplyTweaks {
                 continue
             }
             $combinedTweaks.Add([pscustomobject]@{
-                    hive        = "SYSTEM"
-                    path        = "ControlSet001\Services\$svc"
-                    name        = "Start"
-                    action      = "set"
-                    type        = "DWord"
-                    value       = 4
-                    description = "Disable safe unused service '$svc'"
+                    hive           = "SYSTEM"
+                    path           = "ControlSet001\Services\$svc"
+                    name           = "Start"
+                    action         = "set"
+                    type           = "DWord"
+                    value          = 4
+                    only_if_exists = $true
+                    description    = "Disable safe unused service '$svc'"
                 })
         }
     }
+    foreach ($bt in @(Get-BrandingTweaksList -Context $Context -MergedProfile $MergedProfile)) {
+        $combinedTweaks.Add($bt)
+    }
     Invoke-OfflineRegistryTweaks -Context $Context -Tweaks $combinedTweaks.ToArray()
-
-    # 4. Apply branding, dark theme, clean taskbar, wallpaper, and OEM About info
-    Invoke-BrandingTweaks -Context $Context -MergedProfile $MergedProfile
 
     # 5. Inject offline drivers into install.wim if present
     if (-not [string]::IsNullOrWhiteSpace($Context.DriversPath)) {

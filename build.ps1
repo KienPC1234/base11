@@ -90,7 +90,7 @@ $context = @{
 $exitCode = 0
 
 try {
-    Write-Output "base11 v0.4.1 - Offline Windows 11 26H2 Customizer"
+    Write-Output "base11 v0.6.1 - Offline Windows 11 26H2 Customizer"
     Write-Output "Log file    : $logFile"
     Write-Output "Profile     : $Profile"
     Write-Output "Edition     : $Edition"
@@ -106,7 +106,7 @@ try {
     Write-Output ""
 
     # Step 1: Environment check (Stage 1: 0% -> 15%)
-    Write-BuildProgress -Stage 1 -Percent 0 -Message "Starting base11 v0.4.1 build pipeline..."
+    Write-BuildProgress -Stage 1 -Percent 0 -Message "Starting base11 v0.6.1 build pipeline..."
     $envResult = $null
     Test-BuildEnvironment -Context $context -AllowMissingPrerequisites:$DryRun | ForEach-Object {
         if ($_ -is [pscustomobject] -and $null -ne $_.PSObject.Properties["Passed"]) {

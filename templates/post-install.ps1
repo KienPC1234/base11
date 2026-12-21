@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     base11 first-logon provisioning script (fault-tolerant, safe-skip, modern console UI).
 .DESCRIPTION
@@ -102,19 +102,35 @@ function Write-Log {
     Write-Host "  $badge $Message" -ForegroundColor $color
 }
 
+# Pure-ASCII Unicode glyph constants (safe on Windows PowerShell 5.1 regardless of BOM)
+$G_TL    = [string][char]0x2554  # Double top-left
+$G_TR    = [string][char]0x2557  # Double top-right
+$G_BL    = [string][char]0x255A  # Double bottom-left
+$G_BR    = [string][char]0x255D  # Double bottom-right
+$G_DH    = [string][char]0x2550  # Double horizontal
+$G_DV    = [string][char]0x2551  # Double vertical
+$G_ML    = [string][char]0x2560  # Double tee-right
+$G_MR    = [string][char]0x2563  # Double tee-left
+$G_STL   = [string][char]0x250C  # Single top-left
+$G_SBL   = [string][char]0x2514  # Single bottom-left
+$G_SH    = [string][char]0x2500  # Single horizontal
+$G_FULL  = [string][char]0x2588  # Full block
+$G_EMPTY = [string][char]0x2591  # Light shade
+
 function Write-Header {
     param(
         [string]$Model = "Base11 26H2",
         [string]$ProfileName = "default",
-        [string]$Version = "0.6.0"
+        [string]$Version = "0.6.1"
     )
 
     try { Clear-Host } catch {}
+    $dBar = $G_DH * 62
     Write-Host ""
-    Write-Host "  ╔══════════════════════════════════════════════════════════════╗" -ForegroundColor Cyan
-    Write-Host "  ║  BASE11  //  Post-Install Provisioning                       ║" -ForegroundColor Cyan
-    Write-Host ("  ║  {0,-42}  base11 v{1,-7} ║" -f $Model, $Version) -ForegroundColor DarkCyan
-    Write-Host "  ╚══════════════════════════════════════════════════════════════╝" -ForegroundColor Cyan
+    Write-Host "  $G_TL$dBar$G_TR" -ForegroundColor Cyan
+    Write-Host "  $G_DV  BASE11  //  Post-Install Provisioning                       $G_DV" -ForegroundColor Cyan
+    Write-Host ("  $G_DV  {0,-42}  base11 v{1,-7} $G_DV" -f $Model, $Version) -ForegroundColor DarkCyan
+    Write-Host "  $G_BL$dBar$G_BR" -ForegroundColor Cyan
     Write-Host ("   Profile: {0}   |   Log: {1}" -f $ProfileName, $LogFile) -ForegroundColor DarkGray
     Write-Host ""
 }
@@ -128,13 +144,13 @@ function Invoke-SafeStep {
     )
 
     Write-Host ""
-    Write-Host ("  ┌─ [{0}/{1}] {2}" -f $Step, $Total, $Title) -ForegroundColor White
+    Write-Host ("  $G_STL$G_SH [{0}/{1}] {2}" -f $Step, $Total, $Title) -ForegroundColor White
     try {
         & $Action
     } catch {
         Write-Log -Message "Step '$Title' encountered an error and was skipped: $($_.Exception.Message)" -Level "WARN"
     }
-    Write-Host "  └──────────────────────────────────────────────────────────────" -ForegroundColor DarkGray
+    Write-Host ("  $G_SBL" + ($G_SH * 62)) -ForegroundColor DarkGray
 }
 
 function Set-DesktopWallpaperNow {
@@ -233,7 +249,11 @@ function Remove-EdgeBrowserSafe {
 
     $setupExe = $setupExes[0].FullName
     $proc = Start-Process -FilePath $setupExe -ArgumentList "--uninstall --system-level --verbose-logging --force-uninstall" -Wait -PassThru -ErrorAction Stop
-    Write-Log -Message "Edge browser uninstall finished (exit code $($proc.ExitCode)). WebView2 preserved." -Level "OK"
+    if ($proc.ExitCode -eq 0 -or $proc.ExitCode -eq 19) {
+        Write-Log -Message "Edge browser uninstall finished (exit code $($proc.ExitCode)). WebView2 preserved." -Level "OK"
+    } else {
+        Write-Log -Message "Edge browser uninstall exited with code $($proc.ExitCode) (WebView2 preserved)." -Level "WARN"
+    }
 
     foreach ($lnk in @(
             (Join-Path $env:PUBLIC "Desktop\Microsoft Edge.lnk"),
@@ -247,14 +267,18 @@ function Remove-EdgeBrowserSafe {
 
 function Test-InternetFast {
     foreach ($endpoint in @("winget.azureedge.net", "aka.ms", "www.microsoft.com")) {
+        $tcp = $null
         try {
             $tcp = [System.Net.Sockets.TcpClient]::new()
             $async = $tcp.BeginConnect($endpoint, 443, $null, $null)
             $connected = $async.AsyncWaitHandle.WaitOne(2000, $false) -and $tcp.Connected
-            $tcp.Close()
             if ($connected) { return $true }
         } catch {
             continue
+        } finally {
+            if ($null -ne $tcp) {
+                try { $tcp.Dispose() } catch {}
+            }
         }
     }
     return $false
@@ -340,6 +364,13 @@ function Install-PackagesSafe {
         [string[]]$Packages
     )
 
+    # Refresh winget source catalog once before installing to prevent cold-start failures
+    try {
+        & $WingetExe source update --disable-interactivity 2>&1 | Out-Null
+    } catch {
+        # Best-effort source refresh
+    }
+
     $idx = 0
     $total = $Packages.Count
     foreach ($pkgId in $Packages) {
@@ -348,13 +379,13 @@ function Install-PackagesSafe {
         $pct = [int][math]::Floor(($idx / [double]$total) * 100)
         $barWidth = 22
         $filled = [int][math]::Floor(($pct / 100.0) * $barWidth)
-        $bar = ("█" * $filled) + ("░" * ($barWidth - $filled))
+        $bar = ($G_FULL * $filled) + ($G_EMPTY * ($barWidth - $filled))
         Write-Host ("         [{0}] {1,3}%  ({2}/{3}) {4}" -f $bar, $pct, $idx, $total, $pkgId) -ForegroundColor Cyan
 
         $ok = $false
         for ($attempt = 1; $attempt -le 2; $attempt++) {
             try {
-                $out = & $WingetExe install --id $pkgId --exact --silent --accept-package-agreements --accept-source-agreements 2>&1
+                $out = & $WingetExe install --id $pkgId --exact --silent --disable-interactivity --accept-package-agreements --accept-source-agreements 2>&1
                 $exitCode = $LASTEXITCODE
                 $out | ForEach-Object {
                     Add-Content -LiteralPath $LogFile -Value "    $_" -Encoding UTF8 -ErrorAction SilentlyContinue
@@ -384,12 +415,13 @@ function Install-PackagesSafe {
 function Show-SummaryAndWait {
     param([switch]$NoPause)
 
+    $dBar = $G_DH * 62
     Write-Host ""
-    Write-Host "  ╔══════════════════════════════════════════════════════════════╗" -ForegroundColor Cyan
-    Write-Host "  ║  PROVISIONING SUMMARY                                        ║" -ForegroundColor Cyan
-    Write-Host "  ╠══════════════════════════════════════════════════════════════╣" -ForegroundColor Cyan
-    Write-Host ("  ║  OK: {0,-4}   SKIP: {1,-4}   WARN: {2,-4}   FAILED: {3,-4}             ║" -f $script:Stats.Ok, $script:Stats.Skip, $script:Stats.Warn, $script:Stats.Failed) -ForegroundColor White
-    Write-Host "  ╚══════════════════════════════════════════════════════════════╝" -ForegroundColor Cyan
+    Write-Host "  $G_TL$dBar$G_TR" -ForegroundColor Cyan
+    Write-Host "  $G_DV  PROVISIONING SUMMARY                                        $G_DV" -ForegroundColor Cyan
+    Write-Host "  $G_ML$dBar$G_MR" -ForegroundColor Cyan
+    Write-Host ("  $G_DV  OK: {0,-4}   SKIP: {1,-4}   WARN: {2,-4}   FAILED: {3,-4}             $G_DV" -f $script:Stats.Ok, $script:Stats.Skip, $script:Stats.Warn, $script:Stats.Failed) -ForegroundColor White
+    Write-Host "  $G_BL$dBar$G_BR" -ForegroundColor Cyan
 
     if ($script:FailedItems.Count -gt 0) {
         Write-Host ""
@@ -434,7 +466,7 @@ try {
 
     $modelName = "Base11 26H2"
     $profileName = "default"
-    $b11Version = "0.6.0"
+    $b11Version = "0.6.1"
     if (Test-Path -LiteralPath $ReleaseFile -PathType Leaf) {
         try {
             $rel = Get-Content -LiteralPath $ReleaseFile -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -489,7 +521,7 @@ try {
         Remove-EdgeBrowserSafe
     }
 
-    $hasNet = $false
+    $script:hasNet = $false
     Invoke-SafeStep -Step 5 -Total $totalSteps -Title "Check Internet Connectivity" -Action {
         $script:hasNet = Wait-ForInternetSafe -TimeoutSeconds $NetworkWaitSeconds -PollSeconds $NetworkPollIntervalSeconds
     }

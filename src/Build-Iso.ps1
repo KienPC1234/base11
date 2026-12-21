@@ -25,21 +25,60 @@ function Invoke-BuildIso {
     }
 
     Write-BuildProgress -Stage 4 -Percent 90 -Message "Staging autounattend.xml and OEM post-install payload..."
-    Write-Output "[ISO] Copying autounattend.xml to ISO root..."
-    Copy-Item -LiteralPath $autounattendSrc -Destination (Join-Path $extractDir "autounattend.xml") -Force
+    Write-Output "[ISO] Staging autounattend.xml to ISO root..."
+    $autounattendDst = Join-Path $extractDir "autounattend.xml"
+
+    # Match EditionID and generic install key (does NOT activate Windows; only skips Product Key prompt)
+    $editionId = "Professional"
+    $genericKey = "VK7JG-NPHTM-C97JM-9MPGT-3V66T"
+    if ($Context.Edition -match "Pro for Workstations") {
+        $editionId = "ProfessionalWorkstation"
+        $genericKey = "DXG7C-N36C4-C4HTG-X4T3X-2YV77"
+    } elseif ($Context.Edition -match "Enterprise") {
+        $editionId = "Enterprise"
+        $genericKey = "NPPR9-FWDCX-D2C8J-H872K-2YT43"
+    } elseif ($Context.Edition -match "Education") {
+        $editionId = "Education"
+        $genericKey = "NW6C2-QMPVW-D7KKK-3GKT6-VCFB2"
+    } elseif ($Context.Edition -match "Home") {
+        $editionId = "Core"
+        $genericKey = "YTMG3-N6DKC-DKB77-7M9GH-8HVX7"
+    } elseif ($Context.Edition -notmatch "Pro") {
+        $editionId = ""
+        $genericKey = ""
+    }
+
+    [xml]$unattendXml = Get-Content -LiteralPath $autounattendSrc -Raw -Encoding UTF8
+    $nsMgr = [System.Xml.XmlNamespaceManager]::new($unattendXml.NameTable)
+    $nsMgr.AddNamespace("u", "urn:schemas-microsoft-com:unattend")
+    $pkNode = $unattendXml.SelectSingleNode("//u:UserData/u:ProductKey", $nsMgr)
+    if ($null -ne $pkNode) {
+        if ([string]::IsNullOrWhiteSpace($genericKey)) {
+            [void]$pkNode.ParentNode.RemoveChild($pkNode)
+            Write-Output "[ISO] Removed ProductKey node for custom edition '$($Context.Edition)'."
+        } else {
+            $keyElem = $pkNode.SelectSingleNode("u:Key", $nsMgr)
+            if ($null -ne $keyElem) {
+                $keyElem.InnerText = $genericKey
+            }
+            Write-Output "[ISO] Set generic install key in autounattend.xml for edition '$($Context.Edition)' ($editionId)."
+        }
+    }
+    $unattendXml.Save($autounattendDst)
 
     # Write sources\ei.cfg to avoid Setup prompting for edition/retail key
-    $eiCfgPath = Join-Path $extractDir "sources\ei.cfg"
-    $editionId = if ($Context.Edition -match "Enterprise") { "Enterprise" } elseif ($Context.Edition -match "Home") { "Core" } else { "Professional" }
-    @(
-        "[EditionID]",
-        $editionId,
-        "[Channel]",
-        "Retail",
-        "[VL]",
-        "0"
-    ) | Set-Content -LiteralPath $eiCfgPath -Encoding ASCII
-    Write-Output "[ISO] Wrote sources\ei.cfg (EditionID=$editionId)"
+    if (-not [string]::IsNullOrWhiteSpace($editionId)) {
+        $eiCfgPath = Join-Path $extractDir "sources\ei.cfg"
+        @(
+            "[EditionID]",
+            $editionId,
+            "[Channel]",
+            "Retail",
+            "[VL]",
+            "0"
+        ) | Set-Content -LiteralPath $eiCfgPath -Encoding ASCII
+        Write-Output "[ISO] Wrote sources\ei.cfg (EditionID=$editionId)"
+    }
 
     $oemBase11Dir = Join-Path $extractDir '$OEM$\$1\Base11'
     New-Item -ItemType Directory -Path $oemBase11Dir -Force | Out-Null
@@ -90,7 +129,7 @@ function Invoke-BuildIso {
         name           = $modelName
         profile        = $MergedProfile.name
         edition        = $Context.Edition
-        base11_version = "0.4.0"
+        base11_version = "0.6.1"
         built_at       = (Get-Date -Format "o")
     }
     $releaseJsonPath = Join-Path $oemBase11Dir "release.json"

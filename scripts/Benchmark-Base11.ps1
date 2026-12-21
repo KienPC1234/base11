@@ -43,22 +43,30 @@ $runningServices = @(Get-Service | Where-Object { $_.Status -eq "Running" }).Cou
 $cDrive = Get-PSDrive -Name "C" -PSProvider FileSystem -ErrorAction SilentlyContinue
 $cUsedGB = if ($null -ne $cDrive) { [math]::Round(($cDrive.Used / 1GB), 2) } else { "N/A" }
 
-# OEM About & Dark Mode
-$oemKey = Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\OEMInformation" -ErrorAction SilentlyContinue
-$oemMfr = if ($oemKey -and $oemKey.Manufacturer) { $oemKey.Manufacturer } else { "N/A" }
-$oemModel = if ($oemKey -and $oemKey.Model) { $oemKey.Model } else { "N/A" }
-
-$themeKey = Get-ItemProperty -LiteralPath "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize" -ErrorAction SilentlyContinue
-$appsTheme = if ($themeKey -and $null -ne $themeKey.AppsUseLightTheme) { if ($themeKey.AppsUseLightTheme -eq 0) { "Dark" } else { "Light" } } else { "Unknown" }
-$sysTheme = if ($themeKey -and $null -ne $themeKey.SystemUsesLightTheme) { if ($themeKey.SystemUsesLightTheme -eq 0) { "Dark" } else { "Light" } } else { "Unknown" }
-
-# Core state checks (read-only)
+# Core state checks (read-only, StrictMode-safe)
 function Get-RegValueOrNA {
-    param([string]$Path, [string]$Name)
+    param(
+        [string]$Path,
+        [string]$Name,
+        [string]$Fallback = "Not set"
+    )
     $item = Get-ItemProperty -LiteralPath $Path -Name $Name -ErrorAction SilentlyContinue
-    if ($null -ne $item) { return [string]$item.$Name }
-    return "Not set"
+    if ($null -ne $item -and $null -ne $item.PSObject.Properties[$Name]) {
+        return [string]$item.PSObject.Properties[$Name].Value
+    }
+    return $Fallback
 }
+
+# OEM About & Dark Mode
+$oemRegPath = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\OEMInformation"
+$oemMfr = Get-RegValueOrNA -Path $oemRegPath -Name "Manufacturer" -Fallback "N/A"
+$oemModel = Get-RegValueOrNA -Path $oemRegPath -Name "Model" -Fallback "N/A"
+
+$themeRegPath = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+$appsThemeRaw = Get-RegValueOrNA -Path $themeRegPath -Name "AppsUseLightTheme" -Fallback ""
+$sysThemeRaw = Get-RegValueOrNA -Path $themeRegPath -Name "SystemUsesLightTheme" -Fallback ""
+$appsTheme = if ($appsThemeRaw -eq "0") { "Dark" } elseif ($appsThemeRaw -eq "1") { "Light" } else { "Unknown" }
+$sysTheme = if ($sysThemeRaw -eq "0") { "Dark" } elseif ($sysThemeRaw -eq "1") { "Light" } else { "Unknown" }
 
 function Get-ServiceStateOrNA {
     param([string]$Name)

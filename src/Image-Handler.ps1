@@ -13,6 +13,26 @@ function Reset-Directory {
     New-Item -ItemType Directory -Path $Path -Force | Out-Null
 }
 
+function Invoke-UnloadHiveWithRetry {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][string]$HiveKey,
+        [int]$MaxAttempts = 3,
+        [int]$DelayMs = 500
+    )
+
+    for ($attempt = 1; $attempt -le $MaxAttempts; $attempt++) {
+        [GC]::Collect()
+        [GC]::WaitForPendingFinalizers()
+        Start-Sleep -Milliseconds $DelayMs
+        & reg.exe unload $HiveKey 2>&1 | Out-Null
+        if ($LASTEXITCODE -eq 0) {
+            return $true
+        }
+    }
+    return $false
+}
+
 function Invoke-SafeCleanup {
     [CmdletBinding()]
     param(
@@ -25,14 +45,11 @@ function Invoke-SafeCleanup {
         $hivesToUnload = @($Context.LoadedHives)
         foreach ($hiveKey in $hivesToUnload) {
             try {
-                [GC]::Collect()
-                [GC]::WaitForPendingFinalizers()
-                Start-Sleep -Milliseconds 300
-                & reg.exe unload $hiveKey 2>&1 | Out-Null
-                if ($LASTEXITCODE -eq 0) {
+                $unloaded = Invoke-UnloadHiveWithRetry -HiveKey $hiveKey -MaxAttempts 3 -DelayMs 500
+                if ($unloaded) {
                     Write-Output "[Cleanup] Unloaded registry hive: $hiveKey"
                 } else {
-                    Write-Warning "[Cleanup] reg unload returned exit code $LASTEXITCODE for $hiveKey"
+                    Write-Warning "[Cleanup] reg unload failed after 3 attempts for $hiveKey"
                 }
             } catch {
                 Write-Warning "[Cleanup] Failed to unload registry hive '$hiveKey': $($_.Exception.Message)"
@@ -42,19 +59,21 @@ function Invoke-SafeCleanup {
         }
     }
 
+    $mountedImages = @()
+    try {
+        $mountedImages = @(Get-WindowsImage -Mounted -ErrorAction SilentlyContinue)
+    } catch {
+        Write-Warning "[Cleanup] Unable to query mounted WIM images: $($_.Exception.Message)"
+    }
+
     $mountDir = $Context.MountDir
     $shouldDiscard = [bool]$Context.ImageMounted
-    if (-not $shouldDiscard -and -not [string]::IsNullOrWhiteSpace($mountDir) -and (Test-Path -LiteralPath $mountDir)) {
-        try {
-            $mountedImages = @(Get-WindowsImage -Mounted -ErrorAction SilentlyContinue)
-            foreach ($img in $mountedImages) {
-                if ($img.Path -ieq $mountDir) {
-                    $shouldDiscard = $true
-                    break
-                }
+    if (-not $shouldDiscard -and -not [string]::IsNullOrWhiteSpace($mountDir)) {
+        foreach ($img in $mountedImages) {
+            if ($img.Path -ieq $mountDir) {
+                $shouldDiscard = $true
+                break
             }
-        } catch {
-            Write-Warning "[Cleanup] Unable to query mounted WIM images: $($_.Exception.Message)"
         }
     }
 
@@ -73,7 +92,17 @@ function Invoke-SafeCleanup {
     }
 
     $bootMountDir = $Context.BootMountDir
-    if ($Context.BootImageMounted -and -not [string]::IsNullOrWhiteSpace($bootMountDir)) {
+    $shouldDiscardBoot = [bool]$Context.BootImageMounted
+    if (-not $shouldDiscardBoot -and -not [string]::IsNullOrWhiteSpace($bootMountDir)) {
+        foreach ($img in $mountedImages) {
+            if ($img.Path -ieq $bootMountDir) {
+                $shouldDiscardBoot = $true
+                break
+            }
+        }
+    }
+
+    if ($shouldDiscardBoot) {
         try {
             Write-Output "[Cleanup] Discarding mounted boot.wim image at: $bootMountDir"
             & dism.exe /Unmount-Image "/MountDir:$bootMountDir" /Discard | Out-Host
