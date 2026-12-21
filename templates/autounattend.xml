@@ -41,7 +41,9 @@
       <!-- DiskConfiguration is intentionally omitted so the user chooses target disk and partitions manually. -->
       <UserData>
         <AcceptEula>true</AcceptEula>
+        <!-- Generic KMS/install key for Windows 11 Pro (does NOT activate Windows; only skips Product Key prompt). -->
         <ProductKey>
+          <Key>VK7JG-NPHTM-C97JM-9MPGT-3V66T</Key>
           <WillShowUI>OnError</WillShowUI>
         </ProductKey>
       </UserData>

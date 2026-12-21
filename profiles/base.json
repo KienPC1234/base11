@@ -36,6 +36,11 @@
     "Microsoft.WindowsMaps",
     "Microsoft.People",
     "Microsoft.549981C3F5F10",
+    "Microsoft.MicrosoftOfficeHub",
+    "Microsoft.Copilot",
+    "Microsoft.Windows.DevHome",
+    "MicrosoftWindows.CrossDevice",
+    "Microsoft.Whiteboard",
     "MSTeams"
   ],
   "enable_features": [],
@@ -154,6 +159,102 @@
       "type": "DWord",
       "value": 0,
       "description": "Disable suggested content in Settings (part 2)"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+      "name": "RotatingLockScreenEnabled",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable Windows Spotlight rotating lockscreen"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+      "name": "RotatingLockScreenOverlayEnabled",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable lockscreen Spotlight tips and overlays"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+      "name": "SubscribedContent-338387Enabled",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable Windows Spotlight on lockscreen"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Policies\\Microsoft\\Windows\\CloudContent",
+      "name": "DisableSpotlightCollectionOnDesktop",
+      "type": "DWord",
+      "value": 1,
+      "description": "Disable Windows Spotlight desktop wallpaper (removes Learn about this picture icon)"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Policies\\Microsoft\\Windows\\CloudContent",
+      "name": "DisableWindowsSpotlightFeatures",
+      "type": "DWord",
+      "value": 1,
+      "description": "Disable Windows Spotlight features for new users"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Windows\\CloudContent",
+      "name": "DisableCloudOptimizedContent",
+      "type": "DWord",
+      "value": 1,
+      "description": "Disable cloud-delivered Start Menu stub app pins (WhatsApp, LinkedIn, Adobe Express, etc.)"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Windows\\CloudContent",
+      "name": "DisableConsumerAccountStateContent",
+      "type": "DWord",
+      "value": 1,
+      "description": "Disable consumer account state content and upsells"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+      "name": "EnableFirstLogonAnimation",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable first-logon animation to speed up entering Desktop"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Microsoft\\EdgeUpdate",
+      "name": "DoNotUpdateToEdgeWithChromium",
+      "type": "DWord",
+      "value": 1,
+      "description": "Prevent Windows Update from reinstalling Microsoft Edge browser"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\EdgeUpdate",
+      "name": "InstallDefault",
+      "type": "DWord",
+      "value": 0,
+      "description": "Prevent automatic Microsoft Edge browser reinstallation"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Microsoft\\PolicyManager\\current\\device\\Start",
+      "name": "ConfigureStartPins",
+      "type": "String",
+      "value": "{\"pinnedList\":[{\"packagedAppId\":\"Microsoft.WindowsStore_8wekyb3d8bbwe!App\"},{\"packagedAppId\":\"windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel\"},{\"desktopAppLink\":\"%APPDATA%\\\\Microsoft\\\\Windows\\\\Start Menu\\\\Programs\\\\System Tools\\\\File Explorer.lnk\"}]}",
+      "description": "Replace default bloated Start Menu pins with minimal pins (Store, Settings, Explorer)"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Windows\\Explorer",
+      "name": "HideRecommendedSection",
+      "type": "DWord",
+      "value": 1,
+      "description": "Hide Recommended section in Start Menu"
     },
     {
       "hive": "SOFTWARE",
@@ -310,6 +411,7 @@
   ],
   "winget_packages": [
     "7zip.7zip",
-    "Microsoft.VCRedist.2015+.x64"
+    "Microsoft.VCRedist.2015+.x64",
+    "Mozilla.Firefox"
   ]
 }

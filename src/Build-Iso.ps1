@@ -28,6 +28,19 @@ function Invoke-BuildIso {
     Write-Output "[ISO] Copying autounattend.xml to ISO root..."
     Copy-Item -LiteralPath $autounattendSrc -Destination (Join-Path $extractDir "autounattend.xml") -Force
 
+    # Write sources\ei.cfg to avoid Setup prompting for edition/retail key
+    $eiCfgPath = Join-Path $extractDir "sources\ei.cfg"
+    $editionId = if ($Context.Edition -match "Enterprise") { "Enterprise" } elseif ($Context.Edition -match "Home") { "Core" } else { "Professional" }
+    @(
+        "[EditionID]",
+        $editionId,
+        "[Channel]",
+        "Retail",
+        "[VL]",
+        "0"
+    ) | Set-Content -LiteralPath $eiCfgPath -Encoding ASCII
+    Write-Output "[ISO] Wrote sources\ei.cfg (EditionID=$editionId)"
+
     $oemBase11Dir = Join-Path $extractDir '$OEM$\$1\Base11'
     New-Item -ItemType Directory -Path $oemBase11Dir -Force | Out-Null
 

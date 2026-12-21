@@ -158,6 +158,45 @@ function Install-WingetPackageWithRetry {
     return $false
 }
 
+function Remove-EdgeBrowser {
+    # Uninstalls ONLY Microsoft Edge Browser. Edge WebView2 Runtime is explicitly preserved.
+    Write-InstallLog -Message "Checking Microsoft Edge browser installation (preserving WebView2)..."
+    $edgeRoot = Join-Path ${env:ProgramFiles(x86)} "Microsoft\Edge\Application"
+    if (-not (Test-Path -LiteralPath $edgeRoot -PathType Container)) {
+        Write-InstallLog -Message "[SKIP] Microsoft Edge browser directory not found."
+        return
+    }
+
+    $setupExes = @(Get-ChildItem -LiteralPath $edgeRoot -Filter "setup.exe" -Recurse -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -like "*\Installer\setup.exe" } |
+        Sort-Object LastWriteTime -Descending)
+
+    if ($setupExes.Count -eq 0) {
+        Write-InstallLog -Message "[SKIP] Edge Installer setup.exe not found."
+        return
+    }
+
+    $setupExe = $setupExes[0].FullName
+    try {
+        Write-InstallLog -Message "Running Edge uninstaller: $setupExe"
+        $proc = Start-Process -FilePath $setupExe -ArgumentList "--uninstall --system-level --verbose-logging --force-uninstall" -Wait -PassThru -ErrorAction Stop
+        Write-InstallLog -Message "[OK] Edge uninstall completed (exit code $($proc.ExitCode)). WebView2 preserved."
+    } catch {
+        Write-InstallLog -Message "[WARN] Edge uninstall failed: $($_.Exception.Message)" -Level "WARN"
+    }
+
+    $shortcuts = @(
+        (Join-Path $env:PUBLIC "Desktop\Microsoft Edge.lnk"),
+        (Join-Path $env:USERPROFILE "Desktop\Microsoft Edge.lnk")
+    )
+    foreach ($lnk in $shortcuts) {
+        if (Test-Path -LiteralPath $lnk) {
+            Remove-Item -LiteralPath $lnk -Force -ErrorAction SilentlyContinue
+            Write-InstallLog -Message "[OK] Removed shortcut: $lnk"
+        }
+    }
+}
+
 function Set-DesktopWallpaperNow {
     param(
         [string[]]$CandidatePaths = @(
@@ -279,6 +318,7 @@ if ($manifest -is [System.Array]) {
 Set-DesktopWallpaperNow
 Set-AdaptivePowerPlan
 Disable-TelemetryScheduledTasks -TaskPaths $disableTasks
+Remove-EdgeBrowser
 
 if ($packages.Count -eq 0) {
     Write-InstallLog -Message "No winget packages configured. Exiting cleanly."

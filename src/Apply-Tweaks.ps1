@@ -166,7 +166,7 @@ function Invoke-OfflineRegistryTweaks {
 
     $hiveFileMap = @{
         "SOFTWARE" = Join-Path $Context.MountDir "Windows\System32\config\SOFTWARE"
-        "DEFAULT"  = Join-Path $Context.MountDir "Windows\System32\config\DEFAULT"
+        "DEFAULT"  = Join-Path $Context.MountDir "Users\Default\NTUSER.DAT"
         "SYSTEM"   = Join-Path $Context.MountDir "Windows\System32\config\SYSTEM"
     }
 
