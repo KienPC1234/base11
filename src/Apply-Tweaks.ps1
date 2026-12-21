@@ -363,9 +363,11 @@ function Get-BrandingTweaksList {
     if ($null -ne $branding.PSObject.Properties["wallpaper_file"] -and -not [string]::IsNullOrWhiteSpace([string]$branding.wallpaper_file)) {
         $srcWp = Join-Path $Context.RepoRoot ([string]$branding.wallpaper_file)
         if (Test-Path -LiteralPath $srcWp -PathType Leaf) {
+            $wpExt = [System.IO.Path]::GetExtension($srcWp)
+            if ([string]::IsNullOrWhiteSpace($wpExt)) { $wpExt = ".png" }
             $tweaks.Add([pscustomobject]@{
                     hive = "DEFAULT"; path = "Control Panel\Desktop"
-                    name = "Wallpaper"; action = "set"; type = "String"; value = "C:\Windows\Web\Wallpaper\Base11\wallpaper.jpg"
+                    name = "Wallpaper"; action = "set"; type = "String"; value = "C:\Windows\Web\Wallpaper\Base11\wallpaper$wpExt"
                     description = "Set default desktop wallpaper"
                 })
         }
@@ -374,14 +376,17 @@ function Get-BrandingTweaksList {
     if ($null -ne $branding.PSObject.Properties["lockscreen_file"] -and -not [string]::IsNullOrWhiteSpace([string]$branding.lockscreen_file)) {
         $srcLs = Join-Path $Context.RepoRoot ([string]$branding.lockscreen_file)
         if (Test-Path -LiteralPath $srcLs -PathType Leaf) {
+            $lsExt = [System.IO.Path]::GetExtension($srcLs)
+            if ([string]::IsNullOrWhiteSpace($lsExt)) { $lsExt = ".png" }
+            $lsWinPath = "C:\Windows\Web\Wallpaper\Base11\lockscreen$lsExt"
             $tweaks.Add([pscustomobject]@{
                     hive = "SOFTWARE"; path = "Microsoft\Windows\CurrentVersion\PersonalizationCSP"
-                    name = "LockScreenImagePath"; action = "set"; type = "String"; value = "C:\Windows\Web\Wallpaper\Base11\lockscreen.jpg"
+                    name = "LockScreenImagePath"; action = "set"; type = "String"; value = $lsWinPath
                     description = "Set lock screen image path"
                 })
             $tweaks.Add([pscustomobject]@{
                     hive = "SOFTWARE"; path = "Microsoft\Windows\CurrentVersion\PersonalizationCSP"
-                    name = "LockScreenImageUrl"; action = "set"; type = "String"; value = "C:\Windows\Web\Wallpaper\Base11\lockscreen.jpg"
+                    name = "LockScreenImageUrl"; action = "set"; type = "String"; value = $lsWinPath
                     description = "Set lock screen image URL"
                 })
             $tweaks.Add([pscustomobject]@{
@@ -428,7 +433,9 @@ function Invoke-BrandingTweaks {
             if (-not (Test-Path -LiteralPath $wallpaperTargetDir)) {
                 New-Item -ItemType Directory -Path $wallpaperTargetDir -Force | Out-Null
             }
-            $dstWp = Join-Path $wallpaperTargetDir "wallpaper.jpg"
+            $wpExt = [System.IO.Path]::GetExtension($srcWp)
+            if ([string]::IsNullOrWhiteSpace($wpExt)) { $wpExt = ".png" }
+            $dstWp = Join-Path $wallpaperTargetDir "wallpaper$wpExt"
             Copy-Item -LiteralPath $srcWp -Destination $dstWp -Force
             Write-Output "[Branding] Copied wallpaper -> $dstWp"
         } else {
@@ -442,7 +449,9 @@ function Invoke-BrandingTweaks {
             if (-not (Test-Path -LiteralPath $wallpaperTargetDir)) {
                 New-Item -ItemType Directory -Path $wallpaperTargetDir -Force | Out-Null
             }
-            $dstLs = Join-Path $wallpaperTargetDir "lockscreen.jpg"
+            $lsExt = [System.IO.Path]::GetExtension($srcLs)
+            if ([string]::IsNullOrWhiteSpace($lsExt)) { $lsExt = ".png" }
+            $dstLs = Join-Path $wallpaperTargetDir "lockscreen$lsExt"
             Copy-Item -LiteralPath $srcLs -Destination $dstLs -Force
             Write-Output "[Branding] Copied lockscreen -> $dstLs"
         } else {

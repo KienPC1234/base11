@@ -99,7 +99,7 @@ Branding is controlled by the `branding` object in `profiles/*.json` and support
 - **Wallpaper & Lockscreen:** Custom images are copied to `C:\Windows\Web\Wallpaper\Base11\` without overwriting locked system files (`img0.jpg`). At first logon, `post-install.ps1` refreshes the desktop wallpaper immediately via `SystemParametersInfo` and `C:\Base11\release.json` records build metadata.
 - **OEM About Info:** `assets/oemlogo.bmp` is copied to `C:\Windows\System32\oemlogo.bmp` and registered under `SOFTWARE\Microsoft\Windows\CurrentVersion\OEMInformation`.
 
-To replace default visuals, drop your own `wallpaper.jpg`, optional `lockscreen.jpg`, and 120x120 24-bit `oemlogo.bmp` into `assets/`. To regenerate defaults:
+To replace default visuals, drop your own `wallpaper.png` (lossless recommended), optional `lockscreen.png`, and 120x120 24-bit `oemlogo.bmp` into `assets/`. `JPEGImportQuality = 100` is also set offline so Windows does not down-compress wallpapers. To regenerate defaults:
 
 ```powershell
 .\src\Generate-DefaultAssets.ps1 -Force

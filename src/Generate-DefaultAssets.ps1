@@ -2,7 +2,7 @@
 .SYNOPSIS
     Generates default branding assets for base11 using pure .NET System.Drawing.
 .DESCRIPTION
-    Creates assets/wallpaper.jpg (1920x1080) and assets/oemlogo.bmp (120x120 24-bit BMP)
+    Creates assets/wallpaper.png (1920x1080 lossless PNG) and assets/oemlogo.bmp (120x120 24-bit BMP)
     only if they do not already exist, unless -Force is specified.
 #>
 [CmdletBinding()]
@@ -82,16 +82,7 @@ function New-DefaultWallpaper {
             $format.Dispose()
         }
 
-        $jpegCodec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() |
-            Where-Object { $_.MimeType -eq "image/jpeg" } |
-            Select-Object -First 1
-        $encoderParams = [System.Drawing.Imaging.EncoderParameters]::new(1)
-        $encoderParams.Param[0] = [System.Drawing.Imaging.EncoderParameter]::new([System.Drawing.Imaging.Encoder]::Quality, [long]88)
-        try {
-            $bmp.Save($Path, $jpegCodec, $encoderParams)
-        } finally {
-            $encoderParams.Dispose()
-        }
+        $bmp.Save($Path, [System.Drawing.Imaging.ImageFormat]::Png)
     } finally {
         $graphics.Dispose()
         $bmp.Dispose()
@@ -138,7 +129,7 @@ function New-DefaultOemLogo {
     }
 }
 
-$wallpaperPath = Join-Path $OutputDir "wallpaper.jpg"
+$wallpaperPath = Join-Path $OutputDir "wallpaper.png"
 $oemLogoPath = Join-Path $OutputDir "oemlogo.bmp"
 
 if ($Force -or -not (Test-Path -LiteralPath $wallpaperPath -PathType Leaf)) {

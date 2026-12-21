@@ -9,8 +9,8 @@
     "oem_model": "Base11 26H2 - Base Edition",
     "oem_support_url": "https://github.com/base11-project/base11",
     "oem_support_hours": "Open Source Community",
-    "wallpaper_file": "assets/wallpaper.jpg",
-    "lockscreen_file": "assets/wallpaper.jpg",
+    "wallpaper_file": "assets/wallpaper.png",
+    "lockscreen_file": "assets/wallpaper.png",
     "oem_logo_file": "assets/oemlogo.bmp"
   },
   "remove_appx": [
@@ -290,6 +290,14 @@
       "type": "DWord",
       "value": 1,
       "description": "Prevent automatic BitLocker device encryption during setup"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Control Panel\\Desktop",
+      "name": "JPEGImportQuality",
+      "type": "DWord",
+      "value": 100,
+      "description": "Prevent Windows from down-compressing desktop wallpapers"
     },
     {
       "hive": "SYSTEM",

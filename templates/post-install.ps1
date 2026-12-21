@@ -160,11 +160,15 @@ function Install-WingetPackageWithRetry {
 
 function Set-DesktopWallpaperNow {
     param(
-        [string]$WallpaperPath = "C:\Windows\Web\Wallpaper\Base11\wallpaper.jpg"
+        [string[]]$CandidatePaths = @(
+            "C:\Windows\Web\Wallpaper\Base11\wallpaper.png",
+            "C:\Windows\Web\Wallpaper\Base11\wallpaper.jpg"
+        )
     )
 
-    if (-not (Test-Path -LiteralPath $WallpaperPath -PathType Leaf)) {
-        Write-InstallLog -Message "[SKIP] Custom wallpaper not found at: $WallpaperPath"
+    $WallpaperPath = $CandidatePaths | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+    if ([string]::IsNullOrWhiteSpace($WallpaperPath)) {
+        Write-InstallLog -Message "[SKIP] Custom wallpaper not found under C:\Windows\Web\Wallpaper\Base11\"
         return
     }
 

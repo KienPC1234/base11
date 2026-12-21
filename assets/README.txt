@@ -3,14 +3,17 @@ Custom Branding Assets for base11
 
 Replace the files in this directory to customize your Windows 11 26H2 image:
 
-- wallpaper.jpg   Recommended: 1920x1080 or 2560x1440 JPEG.
-                  Copied to C:\Windows\Web\Wallpaper\Base11\wallpaper.jpg
+- wallpaper.png   Recommended: 1920x1080 or 3840x2160 lossless PNG
+                  (avoids JPEG banding/artifacts on dark gradients).
+                  Copied to C:\Windows\Web\Wallpaper\Base11\wallpaper.<ext>
                   (built-in system images such as img0.jpg are never modified).
+                  JPEGImportQuality=100 is also configured to prevent Windows
+                  from re-compressing wallpapers.
 
-- lockscreen.jpg  Optional separate lock screen JPEG.
-                  If not supplied, profiles default to assets/wallpaper.jpg.
+- lockscreen.png  Optional separate lock screen PNG (or JPG).
+                  If not supplied, profiles default to assets/wallpaper.png.
 
-- oemlogo.bmp     Required format: 120x120 24-bit BMP.
+- oemlogo.bmp     Required format: 120x120 24-bit BMP (uncompressed/lossless).
                   Copied to C:\Windows\System32\oemlogo.bmp and shown in
                   Settings > System > About.
 
