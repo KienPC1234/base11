@@ -158,6 +158,40 @@ function Install-WingetPackageWithRetry {
     return $false
 }
 
+function Set-DesktopWallpaperNow {
+    param(
+        [string]$WallpaperPath = "C:\Windows\Web\Wallpaper\Base11\wallpaper.jpg"
+    )
+
+    if (-not (Test-Path -LiteralPath $WallpaperPath -PathType Leaf)) {
+        Write-InstallLog -Message "[SKIP] Custom wallpaper not found at: $WallpaperPath"
+        return
+    }
+
+    try {
+        if (-not ("Base11Native.Wallpaper" -as [type])) {
+            Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+namespace Base11Native {
+    public static class Wallpaper {
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        public static extern int SystemParametersInfo(int uAction, int uParam, string lpvParam, int fuWinIni);
+    }
+}
+"@ -ErrorAction Stop
+        }
+        $result = [Base11Native.Wallpaper]::SystemParametersInfo(20, 0, $WallpaperPath, 3)
+        if ($result -ne 0) {
+            Write-InstallLog -Message "[OK] Applied wallpaper immediately: $WallpaperPath"
+        } else {
+            Write-InstallLog -Message "[WARN] SystemParametersInfo returned 0 for wallpaper: $WallpaperPath" -Level "WARN"
+        }
+    } catch {
+        Write-InstallLog -Message "[WARN] Failed to apply wallpaper via Win32 API: $($_.Exception.Message)" -Level "WARN"
+    }
+}
+
 function Set-AdaptivePowerPlan {
     try {
         $batteries = @(Get-CimInstance -ClassName Win32_Battery -ErrorAction Stop)
@@ -238,6 +272,7 @@ if ($manifest -is [System.Array]) {
     }
 }
 
+Set-DesktopWallpaperNow
 Set-AdaptivePowerPlan
 Disable-TelemetryScheduledTasks -TaskPaths $disableTasks
 

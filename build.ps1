@@ -88,7 +88,7 @@ $context = @{
 $exitCode = 0
 
 try {
-    Write-Output "base11 v0.3.0 - Offline Windows 11 26H2 Customizer"
+    Write-Output "base11 v0.4.0 - Offline Windows 11 26H2 Customizer"
     Write-Output "Log file    : $logFile"
     Write-Output "Profile     : $Profile"
     Write-Output "Edition     : $Edition"
@@ -103,7 +103,7 @@ try {
     Write-Output ""
 
     # Step 1: Environment check (Stage 1: 0% -> 15%)
-    Write-BuildProgress -Stage 1 -Percent 0 -Message "Starting base11 v0.3.0 build pipeline..."
+    Write-BuildProgress -Stage 1 -Percent 0 -Message "Starting base11 v0.4.0 build pipeline..."
     $envResult = $null
     Test-BuildEnvironment -Context $context -AllowMissingPrerequisites:$DryRun | ForEach-Object {
         if ($_ -is [pscustomobject] -and $null -ne $_.PSObject.Properties["Passed"]) {
@@ -155,6 +155,15 @@ try {
             Write-Output "  $($mergedProfile.disable_scheduled_tasks -join ', ')"
         }
         Write-Output "Drivers (.inf)      : boot=$bootDriversCount, install=$installDriversCount"
+        if ($null -ne $mergedProfile.branding) {
+            $b = $mergedProfile.branding
+            $wpExists = if ($null -ne $b.PSObject.Properties["wallpaper_file"]) { Test-Path -LiteralPath (Join-Path $context.RepoRoot ([string]$b.wallpaper_file)) -PathType Leaf } else { $false }
+            $lsExists = if ($null -ne $b.PSObject.Properties["lockscreen_file"]) { Test-Path -LiteralPath (Join-Path $context.RepoRoot ([string]$b.lockscreen_file)) -PathType Leaf } else { $false }
+            $logoExists = if ($null -ne $b.PSObject.Properties["oem_logo_file"]) { Test-Path -LiteralPath (Join-Path $context.RepoRoot ([string]$b.oem_logo_file)) -PathType Leaf } else { $false }
+            Write-Output "Branding            : enabled=$($b.enabled), dark_mode=$($b.dark_mode), clean_taskbar=$($b.clean_taskbar)"
+            Write-Output "  OEM Model         : $($b.oem_model)"
+            Write-Output "  Assets            : wallpaper=$wpExists, lockscreen=$lsExists, oemlogo=$logoExists"
+        }
         Write-Output "Registry tweaks     : $($mergedProfile.registry_tweaks.Count)"
         foreach ($tweak in $mergedProfile.registry_tweaks) {
             if ($tweak.action -eq "delete") {

@@ -91,6 +91,20 @@ Place extracted driver folders (containing `.inf`, `.sys`, `.cat` files) under `
 
 Empty directories are skipped cleanly. Binary driver files are ignored by `.gitignore`.
 
+## Customization & Branding (v0.4.0)
+
+Branding is controlled by the `branding` object in `profiles/*.json` and supports single-field overrides through `extends` (`enabled`, `dark_mode`, `clean_taskbar`, `oem_manufacturer`, `oem_model`, `oem_support_url`, `oem_support_hours`, `wallpaper_file`, `lockscreen_file`, `oem_logo_file`).
+
+- **Dark Mode & Clean Taskbar:** Applied offline to the `Default` user hive (`AppsUseLightTheme = 0`, `SystemUsesLightTheme = 0`, icon-only search box, hidden Task View/Widgets/Chat).
+- **Wallpaper & Lockscreen:** Custom images are copied to `C:\Windows\Web\Wallpaper\Base11\` without overwriting locked system files (`img0.jpg`). At first logon, `post-install.ps1` refreshes the desktop wallpaper immediately via `SystemParametersInfo` and `C:\Base11\release.json` records build metadata.
+- **OEM About Info:** `assets/oemlogo.bmp` is copied to `C:\Windows\System32\oemlogo.bmp` and registered under `SOFTWARE\Microsoft\Windows\CurrentVersion\OEMInformation`.
+
+To replace default visuals, drop your own `wallpaper.jpg`, optional `lockscreen.jpg`, and 120x120 24-bit `oemlogo.bmp` into `assets/`. To regenerate defaults:
+
+```powershell
+.\src\Generate-DefaultAssets.ps1 -Force
+```
+
 ## Progress Log Protocol (GUI / CI Integration)
 
 `build.ps1` emits plain-text progress lines to `stdout` without ANSI escape codes:

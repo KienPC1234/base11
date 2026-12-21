@@ -2,6 +2,9 @@
   "name": "tech",
   "extends": "base",
   "description": "IT technician profile enabling TelnetClient and staging diagnostics, networking, imaging, and search utilities.",
+  "branding": {
+    "oem_model": "Base11 26H2 - Tech Edition"
+  },
   "remove_appx": [],
   "enable_features": [
     "TelnetClient"

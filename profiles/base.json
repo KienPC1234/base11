@@ -1,6 +1,18 @@
 {
   "name": "base",
   "description": "Shared baseline removing consumer bloatware, blocking AI/telemetry/ads, disabling safe unused services, and preserving core OS components.",
+  "branding": {
+    "enabled": true,
+    "dark_mode": true,
+    "clean_taskbar": true,
+    "oem_manufacturer": "Base11 Project",
+    "oem_model": "Base11 26H2 - Base Edition",
+    "oem_support_url": "https://github.com/base11-project/base11",
+    "oem_support_hours": "Open Source Community",
+    "wallpaper_file": "assets/wallpaper.jpg",
+    "lockscreen_file": "assets/wallpaper.jpg",
+    "oem_logo_file": "assets/oemlogo.bmp"
+  },
   "remove_appx": [
     "Clipchamp.Clipchamp",
     "Microsoft.BingNews",

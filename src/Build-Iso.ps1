@@ -61,6 +61,21 @@ function Invoke-BuildIso {
     $packagesJsonPath = Join-Path $oemBase11Dir "packages.json"
     $packagesPayload | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $packagesJsonPath -Encoding UTF8
 
+    $modelName = "Base11 26H2"
+    if ($null -ne $MergedProfile.PSObject.Properties["branding"] -and $null -ne $MergedProfile.branding.PSObject.Properties["oem_model"]) {
+        $modelName = [string]$MergedProfile.branding.oem_model
+    }
+    $releasePayload = [ordered]@{
+        name           = $modelName
+        profile        = $MergedProfile.name
+        edition        = $Context.Edition
+        base11_version = "0.4.0"
+        built_at       = (Get-Date -Format "o")
+    }
+    $releaseJsonPath = Join-Path $oemBase11Dir "release.json"
+    $releasePayload | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath $releaseJsonPath -Encoding UTF8
+    Write-Output "[ISO] Wrote release metadata -> $releaseJsonPath"
+
     $biosBoot = Join-Path $extractDir "boot\etfsboot.com"
     $uefiBoot = Join-Path $extractDir "efi\microsoft\boot\efisys.bin"
     if (-not (Test-Path -LiteralPath $biosBoot -PathType Leaf)) {

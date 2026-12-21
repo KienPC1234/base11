@@ -73,8 +73,14 @@ function Get-MergedProfile {
     $seenPackages = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 
     $tweaksByKey = [ordered]@{}
+    $brandingMerged = [ordered]@{}
 
     foreach ($p in $orderedProfiles) {
+        if ($null -ne $p.PSObject.Properties["branding"] -and $null -ne $p.branding) {
+            foreach ($prop in $p.branding.PSObject.Properties) {
+                $brandingMerged[$prop.Name] = $prop.Value
+            }
+        }
         if ($null -ne $p.PSObject.Properties["remove_appx"]) {
             Add-UniqueValues -TargetList $removeAppx -SeenSet $seenAppx -Values @($p.remove_appx)
         }
@@ -136,6 +142,7 @@ function Get-MergedProfile {
         name                    = $ProfileName
         description             = $description
         chain                   = $loadChain.ToArray()
+        branding                = [pscustomobject]$brandingMerged
         remove_appx             = $removeAppx.ToArray()
         enable_features         = $enableFeatures.ToArray()
         disable_services        = $disableServices.ToArray()
@@ -270,6 +277,186 @@ function Invoke-InjectOfflineDrivers {
     }
 }
 
+function Get-BrandingTweaksList {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][hashtable]$Context,
+        [Parameter(Mandatory = $true)][pscustomobject]$MergedProfile
+    )
+
+    $tweaks = [System.Collections.Generic.List[object]]::new()
+    $branding = $MergedProfile.branding
+    if ($null -eq $branding) {
+        return $tweaks.ToArray()
+    }
+    $enabled = $false
+    if ($null -ne $branding.PSObject.Properties["enabled"]) {
+        $enabled = [bool]$branding.enabled
+    }
+    if (-not $enabled) {
+        return $tweaks.ToArray()
+    }
+
+    if ($null -ne $branding.PSObject.Properties["dark_mode"] -and [bool]$branding.dark_mode) {
+        $tweaks.Add([pscustomobject]@{
+                hive = "DEFAULT"; path = "Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+                name = "AppsUseLightTheme"; action = "set"; type = "DWord"; value = 0
+                description = "Enable Dark Mode for apps"
+            })
+        $tweaks.Add([pscustomobject]@{
+                hive = "DEFAULT"; path = "Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+                name = "SystemUsesLightTheme"; action = "set"; type = "DWord"; value = 0
+                description = "Enable Dark Mode for Windows shell"
+            })
+    }
+
+    if ($null -ne $branding.PSObject.Properties["clean_taskbar"] -and [bool]$branding.clean_taskbar) {
+        $tweaks.Add([pscustomobject]@{
+                hive = "DEFAULT"; path = "Software\Microsoft\Windows\CurrentVersion\Search"
+                name = "SearchboxTaskbarMode"; action = "set"; type = "DWord"; value = 1
+                description = "Set taskbar search to icon-only"
+            })
+        $tweaks.Add([pscustomobject]@{
+                hive = "DEFAULT"; path = "Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced"
+                name = "ShowTaskViewButton"; action = "set"; type = "DWord"; value = 0
+                description = "Hide Task View button"
+            })
+        $tweaks.Add([pscustomobject]@{
+                hive = "DEFAULT"; path = "Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced"
+                name = "TaskbarDa"; action = "set"; type = "DWord"; value = 0
+                description = "Hide Widgets button on taskbar"
+            })
+        $tweaks.Add([pscustomobject]@{
+                hive = "DEFAULT"; path = "Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced"
+                name = "TaskbarMn"; action = "set"; type = "DWord"; value = 0
+                description = "Hide Chat button on taskbar"
+            })
+    }
+
+    $oemFields = @(
+        @{ Prop = "oem_manufacturer"; Name = "Manufacturer" },
+        @{ Prop = "oem_model";        Name = "Model" },
+        @{ Prop = "oem_support_url";  Name = "SupportURL" },
+        @{ Prop = "oem_support_hours";Name = "SupportHours" }
+    )
+    foreach ($f in $oemFields) {
+        if ($null -ne $branding.PSObject.Properties[$f.Prop] -and -not [string]::IsNullOrWhiteSpace([string]$branding.($f.Prop))) {
+            $tweaks.Add([pscustomobject]@{
+                    hive = "SOFTWARE"; path = "Microsoft\Windows\CurrentVersion\OEMInformation"
+                    name = $f.Name; action = "set"; type = "String"; value = [string]$branding.($f.Prop)
+                    description = "Set OEM Information $($f.Name)"
+                })
+        }
+    }
+
+    if ($null -ne $branding.PSObject.Properties["oem_logo_file"] -and -not [string]::IsNullOrWhiteSpace([string]$branding.oem_logo_file)) {
+        $srcLogo = Join-Path $Context.RepoRoot ([string]$branding.oem_logo_file)
+        if (Test-Path -LiteralPath $srcLogo -PathType Leaf) {
+            $tweaks.Add([pscustomobject]@{
+                    hive = "SOFTWARE"; path = "Microsoft\Windows\CurrentVersion\OEMInformation"
+                    name = "Logo"; action = "set"; type = "String"; value = "C:\Windows\System32\oemlogo.bmp"
+                    description = "Set OEM logo path in System > About"
+                })
+        }
+    }
+
+    if ($null -ne $branding.PSObject.Properties["wallpaper_file"] -and -not [string]::IsNullOrWhiteSpace([string]$branding.wallpaper_file)) {
+        $srcWp = Join-Path $Context.RepoRoot ([string]$branding.wallpaper_file)
+        if (Test-Path -LiteralPath $srcWp -PathType Leaf) {
+            $tweaks.Add([pscustomobject]@{
+                    hive = "DEFAULT"; path = "Control Panel\Desktop"
+                    name = "Wallpaper"; action = "set"; type = "String"; value = "C:\Windows\Web\Wallpaper\Base11\wallpaper.jpg"
+                    description = "Set default desktop wallpaper"
+                })
+        }
+    }
+
+    if ($null -ne $branding.PSObject.Properties["lockscreen_file"] -and -not [string]::IsNullOrWhiteSpace([string]$branding.lockscreen_file)) {
+        $srcLs = Join-Path $Context.RepoRoot ([string]$branding.lockscreen_file)
+        if (Test-Path -LiteralPath $srcLs -PathType Leaf) {
+            $tweaks.Add([pscustomobject]@{
+                    hive = "SOFTWARE"; path = "Microsoft\Windows\CurrentVersion\PersonalizationCSP"
+                    name = "LockScreenImagePath"; action = "set"; type = "String"; value = "C:\Windows\Web\Wallpaper\Base11\lockscreen.jpg"
+                    description = "Set lock screen image path"
+                })
+            $tweaks.Add([pscustomobject]@{
+                    hive = "SOFTWARE"; path = "Microsoft\Windows\CurrentVersion\PersonalizationCSP"
+                    name = "LockScreenImageUrl"; action = "set"; type = "String"; value = "C:\Windows\Web\Wallpaper\Base11\lockscreen.jpg"
+                    description = "Set lock screen image URL"
+                })
+            $tweaks.Add([pscustomobject]@{
+                    hive = "SOFTWARE"; path = "Microsoft\Windows\CurrentVersion\PersonalizationCSP"
+                    name = "LockScreenImageStatus"; action = "set"; type = "DWord"; value = 1
+                    description = "Enable custom lock screen image"
+                })
+        }
+    }
+
+    return $tweaks.ToArray()
+}
+
+function Invoke-BrandingTweaks {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][hashtable]$Context,
+        [Parameter(Mandatory = $true)][pscustomobject]$MergedProfile
+    )
+
+    $branding = $MergedProfile.branding
+    if ($null -eq $branding -or $null -eq $branding.PSObject.Properties["enabled"] -or -not [bool]$branding.enabled) {
+        Write-Output "[Branding] Branding is disabled for profile '$($MergedProfile.name)'. Skipping."
+        return
+    }
+
+    $mountDir = $Context.MountDir
+    $wallpaperTargetDir = Join-Path $mountDir "Windows\Web\Wallpaper\Base11"
+
+    if ($null -ne $branding.PSObject.Properties["oem_logo_file"] -and -not [string]::IsNullOrWhiteSpace([string]$branding.oem_logo_file)) {
+        $srcLogo = Join-Path $Context.RepoRoot ([string]$branding.oem_logo_file)
+        if (Test-Path -LiteralPath $srcLogo -PathType Leaf) {
+            $dstLogo = Join-Path $mountDir "Windows\System32\oemlogo.bmp"
+            Copy-Item -LiteralPath $srcLogo -Destination $dstLogo -Force
+            Write-Output "[Branding] Copied OEM logo -> $dstLogo"
+        } else {
+            Write-Warning "[Branding] OEM logo not found: $srcLogo"
+        }
+    }
+
+    if ($null -ne $branding.PSObject.Properties["wallpaper_file"] -and -not [string]::IsNullOrWhiteSpace([string]$branding.wallpaper_file)) {
+        $srcWp = Join-Path $Context.RepoRoot ([string]$branding.wallpaper_file)
+        if (Test-Path -LiteralPath $srcWp -PathType Leaf) {
+            if (-not (Test-Path -LiteralPath $wallpaperTargetDir)) {
+                New-Item -ItemType Directory -Path $wallpaperTargetDir -Force | Out-Null
+            }
+            $dstWp = Join-Path $wallpaperTargetDir "wallpaper.jpg"
+            Copy-Item -LiteralPath $srcWp -Destination $dstWp -Force
+            Write-Output "[Branding] Copied wallpaper -> $dstWp"
+        } else {
+            Write-Warning "[Branding] Wallpaper not found: $srcWp"
+        }
+    }
+
+    if ($null -ne $branding.PSObject.Properties["lockscreen_file"] -and -not [string]::IsNullOrWhiteSpace([string]$branding.lockscreen_file)) {
+        $srcLs = Join-Path $Context.RepoRoot ([string]$branding.lockscreen_file)
+        if (Test-Path -LiteralPath $srcLs -PathType Leaf) {
+            if (-not (Test-Path -LiteralPath $wallpaperTargetDir)) {
+                New-Item -ItemType Directory -Path $wallpaperTargetDir -Force | Out-Null
+            }
+            $dstLs = Join-Path $wallpaperTargetDir "lockscreen.jpg"
+            Copy-Item -LiteralPath $srcLs -Destination $dstLs -Force
+            Write-Output "[Branding] Copied lockscreen -> $dstLs"
+        } else {
+            Write-Warning "[Branding] Lockscreen image not found: $srcLs"
+        }
+    }
+
+    $brandingTweaks = Get-BrandingTweaksList -Context $Context -MergedProfile $MergedProfile
+    if ($brandingTweaks.Count -gt 0) {
+        Write-Output "[Branding] Applying $($brandingTweaks.Count) branding/theme registry tweak(s)..."
+        Invoke-OfflineRegistryTweaks -Context $Context -Tweaks $brandingTweaks
+    }
+}
+
 function Invoke-ApplyTweaks {
     [CmdletBinding()]
     param(
@@ -358,7 +545,10 @@ function Invoke-ApplyTweaks {
     }
     Invoke-OfflineRegistryTweaks -Context $Context -Tweaks $combinedTweaks.ToArray()
 
-    # 4. Inject offline drivers into install.wim if present
+    # 4. Apply branding, dark theme, clean taskbar, wallpaper, and OEM About info
+    Invoke-BrandingTweaks -Context $Context -MergedProfile $MergedProfile
+
+    # 5. Inject offline drivers into install.wim if present
     if (-not [string]::IsNullOrWhiteSpace($Context.DriversPath)) {
         $bootDriversDir = Join-Path $Context.DriversPath "boot"
         $installDriversDir = Join-Path $Context.DriversPath "install"
@@ -367,7 +557,7 @@ function Invoke-ApplyTweaks {
     }
 
     Write-BuildProgress -Stage 3 -Percent 74 -Message "Running offline DISM component cleanup..."
-    # 5. Component store cleanup (strictly offline)
+    # 6. Component store cleanup (strictly offline)
     Write-Output "[DISM] Running offline component cleanup on $mountDir..."
     & dism.exe "/Image:$mountDir" /Cleanup-Image /StartComponentCleanup | Out-Host
     if ($LASTEXITCODE -ne 0) {
