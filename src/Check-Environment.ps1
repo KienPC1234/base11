@@ -1,6 +1,95 @@
 [CmdletBinding()]
 param()
 
+function Set-Base11ConsoleFont {
+    [CmdletBinding()]
+    param(
+        [string[]]$PreferredFonts = @("JetBrains Mono", "JetBrainsMono Nerd Font", "Cascadia Mono"),
+        [int16]$FontSize = 16
+    )
+
+    # Windows Terminal ignores SetCurrentConsoleFontEx (ConPTY); only apply in classic conhost
+    if (-not [string]::IsNullOrWhiteSpace($env:WT_SESSION)) {
+        return $false
+    }
+    try {
+        if ([Console]::IsOutputRedirected) { return $false }
+    } catch {
+        return $false
+    }
+
+    $chosenFont = $null
+    try {
+        Add-Type -AssemblyName System.Drawing -ErrorAction Stop
+        $families = ([System.Drawing.Text.InstalledFontCollection]::new()).Families.Name
+        foreach ($candidate in $PreferredFonts) {
+            if ($families -contains $candidate) {
+                $chosenFont = $candidate
+                break
+            }
+        }
+    } catch {
+        return $false
+    }
+
+    if ([string]::IsNullOrWhiteSpace($chosenFont)) {
+        return $false
+    }
+
+    try {
+        if (-not ("Base11Native.ConsoleFont" -as [type])) {
+            Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+namespace Base11Native {
+    public static class ConsoleFont {
+        private const int STD_OUTPUT_HANDLE = -11;
+        private const int TMPF_TRUETYPE = 4;
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct COORD {
+            public short X;
+            public short Y;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        public struct CONSOLE_FONT_INFO_EX {
+            public uint cbSize;
+            public uint nFont;
+            public COORD dwFontSize;
+            public int FontFamily;
+            public int FontWeight;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+            public string FaceName;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern IntPtr GetStdHandle(int nStdHandle);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool SetCurrentConsoleFontEx(IntPtr hConsoleOutput, bool bMaximumWindow, ref CONSOLE_FONT_INFO_EX lpConsoleCurrentFontEx);
+
+        public static bool Apply(string faceName, short size) {
+            IntPtr hOut = GetStdHandle(STD_OUTPUT_HANDLE);
+            if (hOut == IntPtr.Zero || hOut == new IntPtr(-1)) return false;
+            var info = new CONSOLE_FONT_INFO_EX();
+            info.cbSize = (uint)Marshal.SizeOf(typeof(CONSOLE_FONT_INFO_EX));
+            info.FontFamily = TMPF_TRUETYPE;
+            info.FontWeight = 400;
+            info.dwFontSize = new COORD { X = 0, Y = size };
+            info.FaceName = faceName;
+            return SetCurrentConsoleFontEx(hOut, false, ref info);
+        }
+    }
+}
+"@ -ErrorAction Stop
+        }
+        return [Base11Native.ConsoleFont]::Apply($chosenFont, $FontSize)
+    } catch {
+        return $false
+    }
+}
+
 function Write-BuildProgress {
     [CmdletBinding()]
     param(

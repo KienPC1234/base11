@@ -93,6 +93,7 @@ try {
     try {
         [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
         $host.UI.RawUI.WindowTitle = "base11 // Building $Profile ($Edition)"
+        [void](Set-Base11ConsoleFont -FontSize 16)
     } catch {}
 
     $gTL = [string][char]0x2554; $gTR = [string][char]0x2557

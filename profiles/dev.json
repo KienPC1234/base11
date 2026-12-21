@@ -39,6 +39,7 @@
     "OpenJS.NodeJS.LTS",
     "Python.Python.3.12",
     "BurntSushi.ripgrep.MSVC",
-    "junegunn.fzf"
+    "junegunn.fzf",
+    "DEVCOM.JetBrainsMonoNerdFont"
   ]
 }

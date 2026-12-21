@@ -24,6 +24,8 @@ try {
 . (Join-Path $PSScriptRoot "src\Check-Environment.ps1")
 . (Join-Path $PSScriptRoot "src\Apply-Tweaks.ps1")
 
+[void](Set-Base11ConsoleFont -FontSize 16)
+
 $ESC         = [char]27
 $AnsiReset   = "$ESC[0m"
 $AnsiBold    = "$ESC[1m"
