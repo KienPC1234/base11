@@ -17,6 +17,11 @@ winget install --id Microsoft.WindowsADK --exact
 
 ## Quick Start
 
+```powershell
+git clone https://github.com/KienPC1234/base11.git
+cd base11
+```
+
 **Interactive TUI** (ISO picker, profile selector, `winget` checkboxes, live progress):
 
 ```powershell
