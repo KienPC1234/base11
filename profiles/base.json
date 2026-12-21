@@ -10,7 +10,7 @@
     "oem_support_url": "https://github.com/base11-project/base11",
     "oem_support_hours": "Open Source Community",
     "wallpaper_file": "assets/wallpaper.png",
-    "lockscreen_file": "assets/wallpaper.png",
+    "lockscreen_file": "assets/lockscreen.png",
     "oem_logo_file": "assets/oemlogo.bmp"
   },
   "remove_appx": [

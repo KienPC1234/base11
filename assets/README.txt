@@ -10,8 +10,9 @@ Replace the files in this directory to customize your Windows 11 26H2 image:
                   JPEGImportQuality=100 is also configured to prevent Windows
                   from re-compressing wallpapers.
 
-- lockscreen.png  Optional separate lock screen PNG (or JPG).
-                  If not supplied, profiles default to assets/wallpaper.png.
+- lockscreen.png  Dedicated 1920x1080 lossless PNG lock screen image
+                  (dark upper-center for Windows 11 clock readability).
+                  Copied to C:\Windows\Web\Wallpaper\Base11\lockscreen.<ext>.
 
 - oemlogo.bmp     Required format: 120x120 24-bit BMP (uncompressed/lossless).
                   Copied to C:\Windows\System32\oemlogo.bmp and shown in
