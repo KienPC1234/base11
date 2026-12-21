@@ -1,0 +1,120 @@
+[CmdletBinding()]
+param()
+
+function Invoke-BuildIso {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][hashtable]$Context,
+        [Parameter(Mandatory = $true)][pscustomobject]$MergedProfile
+    )
+
+    if ([string]::IsNullOrWhiteSpace($Context.OscdimgPath) -or -not (Test-Path -LiteralPath $Context.OscdimgPath -PathType Leaf)) {
+        throw "oscdimg.exe path is missing or invalid: $($Context.OscdimgPath)"
+    }
+
+    $extractDir = $Context.ExtractDir
+    $templatesDir = Join-Path $Context.RepoRoot "templates"
+    $autounattendSrc = Join-Path $templatesDir "autounattend.xml"
+    $postInstallSrc = Join-Path $templatesDir "post-install.ps1"
+
+    if (-not (Test-Path -LiteralPath $autounattendSrc -PathType Leaf)) {
+        throw "Template not found: $autounattendSrc"
+    }
+    if (-not (Test-Path -LiteralPath $postInstallSrc -PathType Leaf)) {
+        throw "Template not found: $postInstallSrc"
+    }
+
+    Write-BuildProgress -Stage 4 -Percent 90 -Message "Staging autounattend.xml and OEM post-install payload..."
+    Write-Output "[ISO] Copying autounattend.xml to ISO root..."
+    Copy-Item -LiteralPath $autounattendSrc -Destination (Join-Path $extractDir "autounattend.xml") -Force
+
+    $oemBase11Dir = Join-Path $extractDir '$OEM$\$1\Base11'
+    New-Item -ItemType Directory -Path $oemBase11Dir -Force | Out-Null
+
+    Write-Output "[ISO] Staging post-install.ps1 and packages.json into `$OEM`$\$1\Base11..."
+    Copy-Item -LiteralPath $postInstallSrc -Destination (Join-Path $oemBase11Dir "post-install.ps1") -Force
+
+    $packageList = @($MergedProfile.winget_packages)
+    if (-not [string]::IsNullOrWhiteSpace($Context.CustomPackagesPath) -and (Test-Path -LiteralPath $Context.CustomPackagesPath -PathType Leaf)) {
+        Write-Output "[ISO] Loading custom winget package selection from: $($Context.CustomPackagesPath)"
+        $customRaw = Get-Content -LiteralPath $Context.CustomPackagesPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($customRaw -is [System.Array]) {
+            $packageList = @($customRaw)
+        } elseif ($null -ne $customRaw.PSObject.Properties["winget_packages"]) {
+            $packageList = @($customRaw.winget_packages)
+        } else {
+            throw "Invalid custom packages manifest format in '$($Context.CustomPackagesPath)'."
+        }
+    }
+
+    $packagesPayload = [ordered]@{
+        profile         = $MergedProfile.name
+        generated_at    = (Get-Date -Format "o")
+        winget_packages = @($packageList)
+    }
+    $packagesJsonPath = Join-Path $oemBase11Dir "packages.json"
+    $packagesPayload | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $packagesJsonPath -Encoding UTF8
+
+    $biosBoot = Join-Path $extractDir "boot\etfsboot.com"
+    $uefiBoot = Join-Path $extractDir "efi\microsoft\boot\efisys.bin"
+    if (-not (Test-Path -LiteralPath $biosBoot -PathType Leaf)) {
+        throw "BIOS boot sector file missing: $biosBoot"
+    }
+    if (-not (Test-Path -LiteralPath $uefiBoot -PathType Leaf)) {
+        throw "UEFI boot image file missing: $uefiBoot"
+    }
+
+    $outputPath = [System.IO.Path]::GetFullPath($Context.OutputPath)
+    $outputDir = Split-Path -Path $outputPath -Parent
+    if (-not (Test-Path -LiteralPath $outputDir)) {
+        New-Item -ItemType Directory -Path $outputDir -Force | Out-Null
+    }
+    if (Test-Path -LiteralPath $outputPath) {
+        Remove-Item -LiteralPath $outputPath -Force
+    }
+
+    $bootDataArg = "-bootdata:2#p0,e,b`"$biosBoot`"#pEF,e,b`"$uefiBoot`""
+    $oscdimgArgs = @(
+        "-m",
+        "-o",
+        "-u2",
+        "-udfver102",
+        $bootDataArg,
+        $extractDir,
+        $outputPath
+    )
+
+    Write-BuildProgress -Stage 4 -Percent 93 -Message "Building dual-boot ISO with oscdimg.exe..."
+    Write-Output "[ISO] Building dual-boot (BIOS + UEFI) ISO: $outputPath"
+    & $Context.OscdimgPath @oscdimgArgs | Out-Host
+    if ($LASTEXITCODE -ne 0) {
+        throw "oscdimg.exe failed with exit code $LASTEXITCODE."
+    }
+
+    if (-not (Test-Path -LiteralPath $outputPath -PathType Leaf)) {
+        throw "Expected output ISO was not created: $outputPath"
+    }
+
+    Write-BuildProgress -Stage 4 -Percent 98 -Message "Computing SHA-256 checksum..."
+    Write-Output "[ISO] Computing SHA-256 checksum..."
+    $hash = (Get-FileHash -LiteralPath $outputPath -Algorithm SHA256).Hash
+    $shaFile = "$outputPath.sha256"
+    $fileName = [System.IO.Path]::GetFileName($outputPath)
+    "$hash  $fileName" | Set-Content -LiteralPath $shaFile -Encoding ASCII
+
+    $srcSizeBytes = (Get-Item -LiteralPath $Context.IsoPath).Length
+    $dstSizeBytes = (Get-Item -LiteralPath $outputPath).Length
+    $srcSizeGB = [math]::Round(($srcSizeBytes / 1GB), 2)
+    $dstSizeGB = [math]::Round(($dstSizeBytes / 1GB), 2)
+    $deltaGB = [math]::Round((($dstSizeBytes - $srcSizeBytes) / 1GB), 2)
+
+    Write-BuildProgress -Stage 4 -Percent 100 -Message "ISO build and checksum completed."
+    Write-Output ""
+    Write-Output "=== Build Summary ==="
+    Write-Output "Profile     : $($MergedProfile.name)"
+    Write-Output "Edition     : $($Context.Edition)"
+    Write-Output "Source ISO  : $($Context.IsoPath) ($srcSizeGB GB)"
+    Write-Output "Output ISO  : $outputPath ($dstSizeGB GB, delta $deltaGB GB)"
+    Write-Output "SHA-256     : $hash"
+    Write-Output "Checksum    : $shaFile"
+}

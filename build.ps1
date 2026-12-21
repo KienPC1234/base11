@@ -1,0 +1,187 @@
+<#
+.SYNOPSIS
+    base11 CLI entry point for offline Windows 11 26H2 ISO customization.
+.DESCRIPTION
+    Orchestrates environment validation, offline WIM extraction and mounting,
+    profile-driven debloating/tweaking, unattended staging, and dual-boot ISO rebuilding.
+    When invoked without -IsoPath, launches the interactive TUI (tui.ps1).
+#>
+[CmdletBinding()]
+param(
+    [string]$IsoPath = "",
+    [ValidateSet("base", "dev", "tech")][string]$Profile = "dev",
+    [string]$Edition = "Windows 11 Pro",
+    [string]$WorkDir = "$PSScriptRoot\work",
+    [string]$OutputPath = "$PSScriptRoot\output\Base11_26H2_$Profile.iso",
+    [string]$CustomPackagesPath = "",
+    [switch]$DryRun
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = "Stop"
+
+# Launch interactive TUI when invoked without -IsoPath
+if ([string]::IsNullOrWhiteSpace($IsoPath)) {
+    $tuiScript = Join-Path $PSScriptRoot "tui.ps1"
+    if (-not (Test-Path -LiteralPath $tuiScript -PathType Leaf)) {
+        Write-Error "Interactive TUI script not found: $tuiScript"
+        exit 1
+    }
+    & $tuiScript
+    exit $LASTEXITCODE
+}
+
+$logsDir = Join-Path $PSScriptRoot "logs"
+if (-not (Test-Path -LiteralPath $logsDir)) {
+    New-Item -ItemType Directory -Path $logsDir -Force | Out-Null
+}
+$timestamp = Get-Date -Format "yyyyMMdd_HHmmss"
+$logFile = Join-Path $logsDir "build_$timestamp.log"
+
+$transcriptStarted = $false
+try {
+    Start-Transcript -Path $logFile -Force | Out-Null
+    $transcriptStarted = $true
+} catch {
+    Write-Warning "Could not start transcript at '$logFile': $($_.Exception.Message)"
+}
+
+# Load modules
+. (Join-Path $PSScriptRoot "src\Check-Environment.ps1")
+. (Join-Path $PSScriptRoot "src\Image-Handler.ps1")
+. (Join-Path $PSScriptRoot "src\Apply-Tweaks.ps1")
+. (Join-Path $PSScriptRoot "src\Build-Iso.ps1")
+
+$resolvedIsoPath = $IsoPath
+if (Test-Path -LiteralPath $IsoPath) {
+    $resolvedIsoPath = (Resolve-Path -LiteralPath $IsoPath).Path
+}
+
+$resolvedCustomPackagesPath = $CustomPackagesPath
+if (-not [string]::IsNullOrWhiteSpace($CustomPackagesPath) -and (Test-Path -LiteralPath $CustomPackagesPath)) {
+    $resolvedCustomPackagesPath = (Resolve-Path -LiteralPath $CustomPackagesPath).Path
+}
+
+$context = @{
+    RepoRoot           = $PSScriptRoot
+    IsoPath            = $resolvedIsoPath
+    Profile            = $Profile
+    Edition            = $Edition
+    WorkDir            = $WorkDir
+    ExtractDir         = (Join-Path $WorkDir "iso_extract")
+    MountDir           = (Join-Path $WorkDir "mount")
+    OutputPath         = $OutputPath
+    CustomPackagesPath = $resolvedCustomPackagesPath
+    WimPath            = $null
+    OscdimgPath        = $null
+    SourceIsoMounted   = $false
+    SourceDriveLetter  = $null
+    ImageMounted       = $false
+    LoadedHives        = [System.Collections.Generic.List[string]]::new()
+    DryRun             = [bool]$DryRun
+}
+
+$exitCode = 0
+
+try {
+    Write-Output "base11 v0.2.0 - Offline Windows 11 26H2 Customizer"
+    Write-Output "Log file    : $logFile"
+    Write-Output "Profile     : $Profile"
+    Write-Output "Edition     : $Edition"
+    Write-Output "Source ISO  : $resolvedIsoPath"
+    Write-Output "WorkDir     : $WorkDir"
+    Write-Output "OutputPath  : $OutputPath"
+    if (-not [string]::IsNullOrWhiteSpace($resolvedCustomPackagesPath)) {
+        Write-Output "CustomPkgs  : $resolvedCustomPackagesPath"
+    }
+    Write-Output "Mode        : $(if ($DryRun) { 'DryRun' } else { 'Build' })"
+    Write-Output ""
+
+    # Step 1: Environment check (Stage 1: 0% -> 15%)
+    Write-BuildProgress -Stage 1 -Percent 0 -Message "Starting base11 v0.2.0 build pipeline..."
+    $envResult = $null
+    Test-BuildEnvironment -Context $context -AllowMissingPrerequisites:$DryRun | ForEach-Object {
+        if ($_ -is [pscustomobject] -and $null -ne $_.PSObject.Properties["Passed"]) {
+            $envResult = $_
+        } else {
+            Write-Output $_
+        }
+    }
+
+    # Step 2: Load and merge profile JSON
+    $profilesDir = Join-Path $PSScriptRoot "profiles"
+    $mergedProfile = Get-MergedProfile -ProfileName $Profile -ProfilesDir $profilesDir
+
+    $effectivePackages = @($mergedProfile.winget_packages)
+    if (-not [string]::IsNullOrWhiteSpace($resolvedCustomPackagesPath)) {
+        if (-not (Test-Path -LiteralPath $resolvedCustomPackagesPath -PathType Leaf)) {
+            throw "Custom packages file not found: $resolvedCustomPackagesPath"
+        }
+        $customRaw = Get-Content -LiteralPath $resolvedCustomPackagesPath -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($customRaw -is [System.Array]) {
+            $effectivePackages = @($customRaw)
+        } elseif ($null -ne $customRaw.PSObject.Properties["winget_packages"]) {
+            $effectivePackages = @($customRaw.winget_packages)
+        } else {
+            throw "Invalid custom packages manifest format in '$resolvedCustomPackagesPath'."
+        }
+    }
+
+    if ($DryRun) {
+        Write-BuildProgress -Stage 2 -Percent 45 -Message "DryRun skipping ISO mount and extraction."
+        Write-BuildProgress -Stage 3 -Percent 80 -Message "DryRun skipping offline image modifications."
+        Write-Output ""
+        Write-Output "=== DryRun Execution Plan ==="
+        Write-Output "Profile chain       : $($mergedProfile.chain -join ' -> ')"
+        Write-Output "Remove Appx count   : $($mergedProfile.remove_appx.Count)"
+        Write-Output "  $($mergedProfile.remove_appx -join ', ')"
+        Write-Output "Optional features   : $($mergedProfile.enable_features.Count)"
+        if ($mergedProfile.enable_features.Count -gt 0) {
+            Write-Output "  $($mergedProfile.enable_features -join ', ')"
+        }
+        Write-Output "Registry tweaks     : $($mergedProfile.registry_tweaks.Count)"
+        foreach ($tweak in $mergedProfile.registry_tweaks) {
+            Write-Output "  [$($tweak.hive)] $($tweak.path)\$($tweak.name) = $($tweak.value) ($($tweak.type))"
+        }
+        Write-Output "Winget packages     : $($effectivePackages.Count)"
+        Write-Output "  $($effectivePackages -join ', ')"
+        Write-Output "Staged autounattend : $(Join-Path $context.ExtractDir 'autounattend.xml')"
+        Write-Output "Staged OEM payload  : $(Join-Path $context.ExtractDir '$OEM$\$1\Base11')"
+        Write-Output "Environment ready   : $($envResult.Passed)"
+        Write-Output ""
+        Write-BuildProgress -Stage 4 -Percent 100 -Message "DryRun complete. No images were mounted or modified."
+        $exitCode = 0
+    } else {
+        # Step 3: Mount ISO, extract, export target edition, mount offline WIM (Stage 2: 15% -> 45%)
+        Mount-AndPrepareImage -Context $context
+
+        # Step 4: Apply offline tweaks (Stage 3: 45% -> 80%)
+        Invoke-ApplyTweaks -Context $context -MergedProfile $mergedProfile
+
+        # Step 5: Commit and unmount WIM image (Stage 4: 80% -> 88%)
+        Dismount-AndCommitImage -Context $context
+
+        # Step 6: Stage unattended files and build dual-boot ISO (Stage 4: 88% -> 100%)
+        Invoke-BuildIso -Context $context -MergedProfile $mergedProfile
+
+        Write-Output ""
+        Write-Output "Build completed successfully."
+        $exitCode = 0
+    }
+} catch {
+    Write-Error "Build failed: $($_.Exception.Message)"
+    $exitCode = 1
+} finally {
+    if (-not $DryRun) {
+        Invoke-SafeCleanup -Context $context
+    }
+    if ($transcriptStarted) {
+        try {
+            Stop-Transcript | Out-Null
+        } catch {
+            Write-Warning "Failed to stop transcript cleanly."
+        }
+    }
+}
+
+exit $exitCode

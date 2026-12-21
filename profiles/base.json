@@ -1,0 +1,180 @@
+{
+  "name": "base",
+  "description": "Shared baseline removing safe consumer bloatware while preserving core OS, security, printing, networking, Store, WebView2, .NET, and virtualization components.",
+  "remove_appx": [
+    "Clipchamp.Clipchamp",
+    "Microsoft.BingNews",
+    "Microsoft.BingWeather",
+    "Microsoft.BingSearch",
+    "Microsoft.MicrosoftSolitaireCollection",
+    "Microsoft.WindowsFeedbackHub",
+    "Microsoft.GetHelp",
+    "Microsoft.Getstarted",
+    "Microsoft.YourPhone",
+    "Microsoft.ZuneMusic",
+    "Microsoft.ZuneVideo",
+    "MicrosoftCorporationII.QuickAssist",
+    "Microsoft.OutlookForWindows",
+    "Microsoft.Todos",
+    "Microsoft.PowerAutomateDesktop",
+    "Microsoft.GamingApp",
+    "Microsoft.XboxGamingOverlay",
+    "Microsoft.Xbox.TCUI",
+    "Microsoft.XboxSpeechToTextOverlay",
+    "Microsoft.WindowsMaps",
+    "Microsoft.People",
+    "Microsoft.549981C3F5F10",
+    "MSTeams"
+  ],
+  "enable_features": [],
+  "registry_tweaks": [
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "HideFileExt",
+      "type": "DWord",
+      "value": 0,
+      "description": "Show known file extensions in File Explorer"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "Hidden",
+      "type": "DWord",
+      "value": 1,
+      "description": "Show hidden files, folders, and drives in File Explorer"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+      "name": "ContentDeliveryAllowed",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable consumer content delivery"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+      "name": "SilentInstalledAppsEnabled",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable silent installation of promoted apps"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+      "name": "OemPreInstalledAppsEnabled",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable OEM preinstalled consumer apps"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+      "name": "PreInstalledAppsEnabled",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable preinstalled consumer apps"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+      "name": "SystemPaneSuggestionsEnabled",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable Start menu suggestions"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+      "name": "SubscribedContent-338388Enabled",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable Start menu app suggestions"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+      "name": "SubscribedContent-338389Enabled",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable tips and suggestions while using Windows"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+      "name": "SubscribedContent-353694Enabled",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable suggested content in Settings (part 1)"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+      "name": "SubscribedContent-353696Enabled",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable suggested content in Settings (part 2)"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Windows\\CloudContent",
+      "name": "DisableWindowsConsumerFeatures",
+      "type": "DWord",
+      "value": 1,
+      "description": "Disable Microsoft consumer experiences and promoted Store apps"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Windows\\CloudContent",
+      "name": "DisableSoftLanding",
+      "type": "DWord",
+      "value": 1,
+      "description": "Disable Windows tips and soft landing notifications"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Search",
+      "name": "BingSearchEnabled",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable Bing web results in Start Menu search"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Search",
+      "name": "CortanaConsent",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable Cortana search consent"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Windows\\Windows Search",
+      "name": "DisableWebSearch",
+      "type": "DWord",
+      "value": 1,
+      "description": "Disable web search policy in Windows Search"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Windows\\Windows Search",
+      "name": "ConnectedSearchUseWeb",
+      "type": "DWord",
+      "value": 0,
+      "description": "Prevent connected search from querying the web"
+    },
+    {
+      "hive": "SYSTEM",
+      "path": "ControlSet001\\Control\\BitLocker",
+      "name": "PreventDeviceEncryption",
+      "type": "DWord",
+      "value": 1,
+      "description": "Prevent automatic BitLocker device encryption during setup"
+    }
+  ],
+  "winget_packages": [
+    "7zip.7zip",
+    "Microsoft.VCRedist.2015+.x64"
+  ]
+}

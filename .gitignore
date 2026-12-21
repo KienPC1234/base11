@@ -1,0 +1,22 @@
+# Working directories and artifacts
+work/
+output/
+logs/
+
+# Disk images and Windows imaging files
+*.iso
+*.wim
+*.esd
+*.swm
+*.vhd
+*.vhdx
+
+# Logs and checksums
+*.log
+*.sha256
+
+# Local overrides and temporary files
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db

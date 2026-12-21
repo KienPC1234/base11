@@ -1,0 +1,118 @@
+# base11
+
+**base11** is a PowerShell CLI tool for customizing and repackaging Windows 11 26H2 ISO images offline for developers and IT technicians.
+
+All image servicing runs strictly offline against a mounted WIM image (`/Image:<MountDir>`). The tool never modifies the running host OS (`/Online` is never used) and does not bundle or distribute proprietary Microsoft binaries or ISO images.
+
+## Profiles
+
+Profiles are data-driven JSON files under `profiles/` with single-inheritance support via `extends`.
+
+| Profile | Extends | Optional Features Enabled | Winget Packages (First Logon) |
+| --- | --- | --- | --- |
+| `base` | None | None | `7zip.7zip`, `Microsoft.VCRedist.2015+.x64` |
+| `dev` | `base` | `Microsoft-Windows-Subsystem-Linux`, `VirtualMachinePlatform` | Base + `Git.Git`, `Microsoft.VisualStudioCode`, `Microsoft.WindowsTerminal`, `Microsoft.PowerShell` |
+| `tech` | `base` | `TelnetClient` | Base + `Notepad++.Notepad++`, `Sysinternals.Suite`, `WiresharkFoundation.Wireshark` |
+
+All profiles preserve core OS components: Windows Defender, Windows Update, Edge WebView2, Microsoft Store, .NET Framework, Print Spooler, LAN file sharing, and virtualization platforms.
+
+## Requirements
+
+- Windows 10/11 x64 host running PowerShell 5.1 or PowerShell 7+
+- Administrator privileges (required for `Mount-DiskImage`, `DISM`, and offline registry hive loading)
+- At least **25 GB** free disk space on the volume containing `-WorkDir`
+- Windows ADK Deployment Tools (`oscdimg.exe`):
+
+```powershell
+winget install --id Microsoft.WindowsADK --exact
+```
+
+During installation, ensure **Deployment Tools** is selected.
+
+## Quick Start
+
+### Interactive TUI Mode
+
+Run `build.ps1` with no arguments (or run `tui.ps1` directly) to launch the pure PowerShell interactive interface:
+
+```powershell
+.\build.ps1
+```
+
+The TUI lets you pick a Windows 11 ISO, select a profile with arrow keys, toggle individual `winget` packages with Spacebar, choose between `Build ISO` and `DryRun`, and monitor live `[STAGE X/4][YY%]` progress.
+
+### Headless CLI Mode
+
+1. Download an official Windows 11 26H2 x64 ISO from Microsoft.
+2. Validate your environment and preview the merged execution plan with `-DryRun`:
+
+```powershell
+.\build.ps1 -IsoPath "C:\ISO\Win11_26H2_x64.iso" -Profile dev -DryRun
+```
+
+3. Build the customized bootable ISO (BIOS + UEFI):
+
+```powershell
+.\build.ps1 -IsoPath "C:\ISO\Win11_26H2_x64.iso" -Profile dev -Edition "Windows 11 Pro"
+```
+
+Outputs are written to `output/Base11_26H2_<Profile>.iso` along with a `.sha256` checksum file. Execution logs are stored in `logs/build_<timestamp>.log`.
+
+## CLI Parameters
+
+| Parameter | Required | Default | Description |
+| --- | --- | --- | --- |
+| `-IsoPath` | No | `""` | Path to the source Windows 11 ISO image. If omitted, launches `tui.ps1` |
+| `-Profile` | No | `dev` | Profile name (`base`, `dev`, `tech`) |
+| `-Edition` | No | `Windows 11 Pro` | Target edition name inside `install.wim` or `install.esd` |
+| `-WorkDir` | No | `.\work` | Working directory for extracted ISO files and mount point |
+| `-OutputPath` | No | `.\output\Base11_26H2_<Profile>.iso` | Destination path for the rebuilt ISO |
+| `-CustomPackagesPath` | No | `""` | Optional JSON manifest overriding the profile's `winget_packages` list |
+| `-DryRun` | No | `$false` | Validate environment and print the merged plan without mounting or modifying images |
+
+## Progress Log Protocol (GUI / CI Integration)
+
+`build.ps1` emits plain-text progress lines to `stdout` without ANSI escape codes:
+
+```text
+[STAGE <Stage>/4][<Percent>%] <Message>
+```
+
+| Stage | Range | Operations |
+| --- | --- | --- |
+| `1/4` | `0%` - `15%` | Admin, free space, source ISO, and Windows ADK checks |
+| `2/4` | `15%` - `45%` | ISO mount, extraction, WIM/ESD export, offline WIM mount |
+| `3/4` | `45%` - `80%` | Provisioned Appx removal, optional features, offline registry tweaks, DISM cleanup |
+| `4/4` | `80%` - `100%` | WIM commit, unattended/OEM staging, `oscdimg` ISO build, SHA-256 checksum |
+
+## Post-Install Behavior
+
+- `templates/autounattend.xml` bypasses TPM, Secure Boot, RAM, and CPU checks, enables `BypassNRO` for local account creation, disables automatic BitLocker device encryption, and keeps the interactive disk partitioning screen so you select target partitions manually.
+- `templates/post-install.ps1` and the merged `packages.json` are staged to `\$OEM$\$1\Base11\` and invoked at `FirstLogonCommands`, logging package installation status to `C:\Base11\install.log`.
+
+## Architecture
+
+```text
+build.ps1                  Entry point, transcript logging, orchestration, fail-safe cleanup
+tui.ps1                    Pure PowerShell interactive TUI (ANSI + arrow keys + progress bar)
+profiles/
+  base.json                Shared bloatware list, registry tweaks, and base packages
+  dev.json                 Developer profile extending base
+  tech.json                Technician profile extending base
+src/
+  Check-Environment.ps1    Admin, free space, source ISO, and ADK oscdimg.exe checks
+  Image-Handler.ps1        ISO mount/extract, WIM/ESD export, offline mount, safe cleanup
+  Apply-Tweaks.ps1         Profile merge, Appx removal, optional features, offline registry, cleanup
+  Build-Iso.ps1            Staging autounattend/OEM payload, dual-boot ISO build, SHA-256 report
+templates/
+  autounattend.xml         Windows 11 x64 unattended answer file
+  post-install.ps1         First-logon winget package installer
+```
+
+## Disclaimer
+
+This repository contains only automation scripts and configuration templates. It does not include, host, or redistribute Windows installation media or copyrighted Microsoft software. You must supply your own legally obtained Windows 11 ISO image.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

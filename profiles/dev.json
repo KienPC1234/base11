@@ -1,0 +1,17 @@
+{
+  "name": "dev",
+  "extends": "base",
+  "description": "Developer profile enabling WSL2/VirtualMachinePlatform and staging core CLI and IDE tooling.",
+  "remove_appx": [],
+  "enable_features": [
+    "Microsoft-Windows-Subsystem-Linux",
+    "VirtualMachinePlatform"
+  ],
+  "registry_tweaks": [],
+  "winget_packages": [
+    "Git.Git",
+    "Microsoft.VisualStudioCode",
+    "Microsoft.WindowsTerminal",
+    "Microsoft.PowerShell"
+  ]
+}

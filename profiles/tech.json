@@ -1,0 +1,15 @@
+{
+  "name": "tech",
+  "extends": "base",
+  "description": "IT technician profile enabling TelnetClient and staging diagnostics, packet capture, and editing tools.",
+  "remove_appx": [],
+  "enable_features": [
+    "TelnetClient"
+  ],
+  "registry_tweaks": [],
+  "winget_packages": [
+    "Notepad++.Notepad++",
+    "Sysinternals.Suite",
+    "WiresharkFoundation.Wireshark"
+  ]
+}

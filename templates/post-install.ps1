@@ -1,0 +1,223 @@
+[CmdletBinding()]
+param(
+    [string]$BaseDir = $PSScriptRoot,
+    [string]$PackagesFile = (Join-Path $PSScriptRoot "packages.json"),
+    [string]$LogFile = (Join-Path $PSScriptRoot "install.log"),
+    [int]$NetworkWaitSeconds = 60,
+    [int]$NetworkPollIntervalSeconds = 5,
+    [string]$WingetDownloadUrl = "https://aka.ms/getwinget"
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = "Stop"
+
+function Write-InstallLog {
+    param(
+        [Parameter(Mandatory = $true)][string]$Message,
+        [ValidateSet("INFO", "WARN", "ERROR")][string]$Level = "INFO"
+    )
+    $timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+    $entry = "[$timestamp] [$Level] $Message"
+    Write-Output $entry
+    Add-Content -Path $LogFile -Value $entry -Encoding UTF8
+}
+
+function Test-InternetConnectivity {
+    $endpoints = @("winget.azureedge.net", "aka.ms", "www.microsoft.com")
+    foreach ($endpoint in $endpoints) {
+        try {
+            $result = Test-NetConnection -ComputerName $endpoint -Port 443 -WarningAction SilentlyContinue -ErrorAction Stop
+            if ($result.TcpTestSucceeded) {
+                return $true
+            }
+        } catch {
+            continue
+        }
+    }
+    return $false
+}
+
+function Wait-ForInternet {
+    param(
+        [int]$TimeoutSeconds = 60,
+        [int]$PollSeconds = 5
+    )
+
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    $attempt = 0
+
+    while ((Get-Date) -lt $deadline) {
+        $attempt++
+        Write-InstallLog -Message "Checking internet connectivity (attempt $attempt)..."
+        if (Test-InternetConnectivity) {
+            Write-InstallLog -Message "Internet connectivity confirmed."
+            return $true
+        }
+        $remaining = [int][math]::Max(0, ($deadline - (Get-Date)).TotalSeconds)
+        if ($remaining -le 0) {
+            break
+        }
+        $sleepFor = [math]::Min($PollSeconds, $remaining)
+        Write-InstallLog -Message "No connectivity yet. Retrying in ${sleepFor}s (${remaining}s remaining)..." -Level "WARN"
+        Start-Sleep -Seconds $sleepFor
+    }
+
+    return $false
+}
+
+function Resolve-WingetPath {
+    $cmd = Get-Command "winget.exe" -ErrorAction SilentlyContinue
+    if ($null -ne $cmd) {
+        return $cmd.Source
+    }
+
+    $localAppDataWinget = Join-Path $env:LOCALAPPDATA "Microsoft\WindowsApps\winget.exe"
+    if (Test-Path -LiteralPath $localAppDataWinget -PathType Leaf) {
+        return $localAppDataWinget
+    }
+
+    $candidates = Get-ChildItem -Path "$env:ProgramFiles\WindowsApps" -Filter "winget.exe" -Recurse -ErrorAction SilentlyContinue |
+        Select-Object -ExpandProperty FullName
+    if ($candidates) {
+        return $candidates | Select-Object -First 1
+    }
+
+    return $null
+}
+
+function Ensure-WingetAvailable {
+    param(
+        [Parameter(Mandatory = $true)][string]$DownloadUrl
+    )
+
+    $existing = Resolve-WingetPath
+    if (-not [string]::IsNullOrWhiteSpace($existing)) {
+        return $existing
+    }
+
+    Write-InstallLog -Message "winget.exe not found. Attempting to register Microsoft.DesktopAppInstaller..." -Level "WARN"
+    try {
+        Add-AppxPackage -RegisterByFamilyName -MainPackage "Microsoft.DesktopAppInstaller_8wekyb3d8bbwe" -ErrorAction Stop
+    } catch {
+        Write-InstallLog -Message "RegisterByFamilyName failed: $($_.Exception.Message)" -Level "WARN"
+    }
+
+    $afterRegister = Resolve-WingetPath
+    if (-not [string]::IsNullOrWhiteSpace($afterRegister)) {
+        Write-InstallLog -Message "winget.exe registered successfully: $afterRegister"
+        return $afterRegister
+    }
+
+    Write-InstallLog -Message "Downloading latest App Installer bundle from $DownloadUrl..." -Level "WARN"
+    $tempBundle = Join-Path $BaseDir "Microsoft.DesktopAppInstaller.msixbundle"
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        Invoke-WebRequest -Uri $DownloadUrl -OutFile $tempBundle -UseBasicParsing -ErrorAction Stop
+        Add-AppxPackage -Path $tempBundle -ErrorAction Stop
+    } catch {
+        Write-InstallLog -Message "Failed to download or install App Installer bundle: $($_.Exception.Message)" -Level "ERROR"
+    } finally {
+        if (Test-Path -LiteralPath $tempBundle) {
+            Remove-Item -LiteralPath $tempBundle -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    return (Resolve-WingetPath)
+}
+
+function Install-WingetPackageWithRetry {
+    param(
+        [Parameter(Mandatory = $true)][string]$WingetExe,
+        [Parameter(Mandatory = $true)][string]$PackageId,
+        [int]$MaxAttempts = 2
+    )
+
+    for ($attempt = 1; $attempt -le $MaxAttempts; $attempt++) {
+        Write-InstallLog -Message "Installing '$PackageId' (attempt $attempt/$MaxAttempts)..."
+        try {
+            & $WingetExe install --id $PackageId --exact --silent --accept-package-agreements --accept-source-agreements 2>&1 |
+                ForEach-Object { Write-InstallLog -Message "  $_" }
+
+            if ($LASTEXITCODE -eq 0) {
+                Write-InstallLog -Message "[OK] $PackageId"
+                return $true
+            }
+
+            Write-InstallLog -Message "winget exited with code $LASTEXITCODE for '$PackageId' on attempt $attempt." -Level "WARN"
+        } catch {
+            Write-InstallLog -Message "Exception installing '$PackageId' on attempt $attempt`: $($_.Exception.Message)" -Level "WARN"
+        }
+
+        if ($attempt -lt $MaxAttempts) {
+            Write-InstallLog -Message "Retrying '$PackageId' in 5s..."
+            Start-Sleep -Seconds 5
+        }
+    }
+
+    Write-InstallLog -Message "[FAILED] $PackageId" -Level "ERROR"
+    return $false
+}
+
+if (-not (Test-Path -LiteralPath $BaseDir)) {
+    New-Item -ItemType Directory -Path $BaseDir -Force | Out-Null
+}
+
+Write-InstallLog -Message "Starting base11 post-install provisioning."
+
+if (-not (Test-Path -LiteralPath $PackagesFile)) {
+    Write-InstallLog -Message "Packages manifest not found: $PackagesFile" -Level "ERROR"
+    exit 1
+}
+
+try {
+    $manifest = Get-Content -LiteralPath $PackagesFile -Raw -Encoding UTF8 | ConvertFrom-Json
+} catch {
+    Write-InstallLog -Message "Failed to parse packages manifest: $($_.Exception.Message)" -Level "ERROR"
+    exit 1
+}
+
+$packages = @()
+if ($manifest -is [System.Array]) {
+    $packages = $manifest
+} elseif ($null -ne $manifest.PSObject.Properties["winget_packages"]) {
+    $packages = @($manifest.winget_packages)
+}
+
+if ($packages.Count -eq 0) {
+    Write-InstallLog -Message "No winget packages configured. Exiting cleanly."
+    exit 0
+}
+
+if (-not (Wait-ForInternet -TimeoutSeconds $NetworkWaitSeconds -PollSeconds $NetworkPollIntervalSeconds)) {
+    Write-InstallLog -Message "No active internet connectivity after ${NetworkWaitSeconds}s. Exiting cleanly. Re-run C:\Base11\post-install.ps1 once connected." -Level "WARN"
+    exit 0
+}
+
+$wingetExe = Ensure-WingetAvailable -DownloadUrl $WingetDownloadUrl
+if ([string]::IsNullOrWhiteSpace($wingetExe)) {
+    Write-InstallLog -Message "winget.exe could not be located or installed. Re-run C:\Base11\post-install.ps1 after updating App Installer from Microsoft Store." -Level "ERROR"
+    exit 0
+}
+
+Write-InstallLog -Message "Using winget executable: $wingetExe"
+
+$succeeded = @()
+$failed = @()
+foreach ($packageId in $packages) {
+    if ([string]::IsNullOrWhiteSpace($packageId)) {
+        continue
+    }
+
+    if (Install-WingetPackageWithRetry -WingetExe $wingetExe -PackageId $packageId -MaxAttempts 2) {
+        $succeeded += $packageId
+    } else {
+        $failed += $packageId
+    }
+}
+
+Write-InstallLog -Message ("Summary: ok={0}, failed={1}" -f $succeeded.Count, $failed.Count)
+if ($failed.Count -gt 0) {
+    Write-InstallLog -Message ("Failed packages: " + ($failed -join ", ")) -Level "WARN"
+}
+
+exit 0
