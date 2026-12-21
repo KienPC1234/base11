@@ -5,7 +5,8 @@ function Set-Base11ConsoleFont {
     [CmdletBinding()]
     param(
         [string[]]$PreferredFonts = @("JetBrains Mono", "JetBrainsMono Nerd Font", "Cascadia Mono"),
-        [int16]$FontSize = 16
+        [int16]$FontSize = 16,
+        [string]$BundledFontPath = (Join-Path (Split-Path -Path $PSScriptRoot -Parent) "assets\fonts\JetBrainsMono-Regular.ttf")
     )
 
     # Windows Terminal ignores SetCurrentConsoleFontEx (ConPTY); only apply in classic conhost
@@ -18,24 +19,6 @@ function Set-Base11ConsoleFont {
         return $false
     }
 
-    $chosenFont = $null
-    try {
-        Add-Type -AssemblyName System.Drawing -ErrorAction Stop
-        $families = ([System.Drawing.Text.InstalledFontCollection]::new()).Families.Name
-        foreach ($candidate in $PreferredFonts) {
-            if ($families -contains $candidate) {
-                $chosenFont = $candidate
-                break
-            }
-        }
-    } catch {
-        return $false
-    }
-
-    if ([string]::IsNullOrWhiteSpace($chosenFont)) {
-        return $false
-    }
-
     try {
         if (-not ("Base11Native.ConsoleFont" -as [type])) {
             Add-Type -TypeDefinition @"
@@ -45,6 +28,9 @@ namespace Base11Native {
     public static class ConsoleFont {
         private const int STD_OUTPUT_HANDLE = -11;
         private const int TMPF_TRUETYPE = 4;
+        private const uint WM_FONTCHANGE = 0x001D;
+        private static readonly IntPtr HWND_BROADCAST = new IntPtr(0xFFFF);
+        private const uint SMTO_ABORTIFHUNG = 0x0002;
 
         [StructLayout(LayoutKind.Sequential)]
         public struct COORD {
@@ -63,11 +49,27 @@ namespace Base11Native {
             public string FaceName;
         }
 
+        [DllImport("gdi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        public static extern int AddFontResourceW(string lpszFilename);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint Msg, UIntPtr wParam, IntPtr lParam, uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);
+
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern IntPtr GetStdHandle(int nStdHandle);
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern bool SetCurrentConsoleFontEx(IntPtr hConsoleOutput, bool bMaximumWindow, ref CONSOLE_FONT_INFO_EX lpConsoleCurrentFontEx);
+
+        public static bool LoadSessionFont(string ttfPath) {
+            int added = AddFontResourceW(ttfPath);
+            if (added > 0) {
+                UIntPtr res;
+                SendMessageTimeout(HWND_BROADCAST, WM_FONTCHANGE, UIntPtr.Zero, IntPtr.Zero, SMTO_ABORTIFHUNG, 500, out res);
+                return true;
+            }
+            return false;
+        }
 
         public static bool Apply(string faceName, short size) {
             IntPtr hOut = GetStdHandle(STD_OUTPUT_HANDLE);
@@ -84,6 +86,38 @@ namespace Base11Native {
 }
 "@ -ErrorAction Stop
         }
+    } catch {
+        return $false
+    }
+
+    $chosenFont = $null
+    try {
+        Add-Type -AssemblyName System.Drawing -ErrorAction Stop
+        $families = ([System.Drawing.Text.InstalledFontCollection]::new()).Families.Name
+        foreach ($candidate in $PreferredFonts) {
+            if ($families -contains $candidate) {
+                $chosenFont = $candidate
+                break
+            }
+        }
+    } catch {
+        $chosenFont = $null
+    }
+
+    # If not installed system-wide, load bundled JetBrainsMono-Regular.ttf for this console session only
+    if ($chosenFont -ne "JetBrains Mono" -and -not [string]::IsNullOrWhiteSpace($BundledFontPath) -and (Test-Path -LiteralPath $BundledFontPath -PathType Leaf)) {
+        try {
+            if ([Base11Native.ConsoleFont]::LoadSessionFont($BundledFontPath)) {
+                $chosenFont = "JetBrains Mono"
+            }
+        } catch {}
+    }
+
+    if ([string]::IsNullOrWhiteSpace($chosenFont)) {
+        return $false
+    }
+
+    try {
         return [Base11Native.ConsoleFont]::Apply($chosenFont, $FontSize)
     } catch {
         return $false
