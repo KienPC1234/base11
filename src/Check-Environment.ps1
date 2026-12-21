@@ -95,7 +95,7 @@ function Invoke-DismClean {
                                 if ($pct -gt $currentPct) { $currentPct = $pct }
                                 if (-not $isInteractive -and ($currentPct -ge ($lastEmittedPct + 2) -or $currentPct -eq 100)) {
                                     $lastEmittedPct = $currentPct
-                                    Write-Output ("[DISM_PCT][{0}][{1}]" -f $currentPct, $Label)
+                                    Write-Host ("[DISM_PCT][{0}][{1}]" -f $currentPct, $Label)
                                 }
                             } elseif ($line -notmatch $noiseRegex) {
                                 if ($line -match '(?i)error|failed|warning') {
@@ -132,7 +132,7 @@ function Invoke-DismClean {
             $badge = if ($proc.ExitCode -eq 0) { $gDone } else { "!" }
             [Console]::WriteLine(("`r  {0} [{1}] {2,3}%  {3,-28} ({4})  " -f $badge, $bar, $finalPct, $Label, $elapsed))
         } elseif ($proc.ExitCode -eq 0 -and $lastEmittedPct -lt 100) {
-            Write-Output ("[DISM_PCT][100][{0}]" -f $Label)
+            Write-Host ("[DISM_PCT][100][{0}]" -f $Label)
         }
 
         foreach ($errLine in $errorLines) {
@@ -236,7 +236,7 @@ function Invoke-RobocopyWithProgress {
                 $spinIdx++
             } elseif ($pct -ge ($lastEmitted + 4)) {
                 $lastEmitted = $pct
-                Write-Output ("[DISM_PCT][{0}][{1}]" -f $pct, $Label)
+                Write-Host ("[DISM_PCT][{0}][{1}]" -f $pct, $Label)
             }
         }
 
@@ -249,7 +249,7 @@ function Invoke-RobocopyWithProgress {
             $extra = if ($totalBytes -gt 0) { "$totalGB/$totalGB GB, $elapsed" } else { $elapsed }
             Write-InlineProgressBar -Percent 100 -Label $Label -Extra $extra -Done:($proc.ExitCode -lt 8) -Failed:($proc.ExitCode -ge 8)
         } elseif ($proc.ExitCode -lt 8) {
-            Write-Output ("[DISM_PCT][100][{0}]" -f $Label)
+            Write-Host ("[DISM_PCT][100][{0}]" -f $Label)
         }
 
         return $proc.ExitCode
@@ -307,7 +307,7 @@ function Invoke-OscdimgWithProgress {
                                 if ($pct -gt $currentPct) { $currentPct = $pct }
                                 if (-not $isInteractive -and ($currentPct -ge ($lastEmitted + 2) -or $currentPct -eq 100)) {
                                     $lastEmitted = $currentPct
-                                    Write-Output ("[DISM_PCT][{0}][{1}]" -f $currentPct, $Label)
+                                    Write-Host ("[DISM_PCT][{0}][{1}]" -f $currentPct, $Label)
                                 }
                             }
                         }
@@ -332,7 +332,7 @@ function Invoke-OscdimgWithProgress {
             $finalPct = if ($proc.ExitCode -eq 0) { 100 } else { $currentPct }
             Write-InlineProgressBar -Percent $finalPct -Label $Label -Extra ($sw.Elapsed.ToString("mm\:ss")) -Done:($proc.ExitCode -eq 0) -Failed:($proc.ExitCode -ne 0)
         } elseif ($proc.ExitCode -eq 0 -and $lastEmitted -lt 100) {
-            Write-Output ("[DISM_PCT][100][{0}]" -f $Label)
+            Write-Host ("[DISM_PCT][100][{0}]" -f $Label)
         }
 
         if (-not [string]::IsNullOrWhiteSpace($stderrText)) {
@@ -374,7 +374,7 @@ function Get-FileSha256WithProgress {
                 $spinIdx++
             } elseif ($pct -ge ($lastEmitted + 5)) {
                 $lastEmitted = $pct
-                Write-Output ("[DISM_PCT][{0}][{1}]" -f $pct, $Label)
+                Write-Host ("[DISM_PCT][{0}][{1}]" -f $pct, $Label)
             }
         }
         [void]$sha.TransformFinalBlock($buffer, 0, 0)
@@ -382,7 +382,7 @@ function Get-FileSha256WithProgress {
         if ($isInteractive) {
             Write-InlineProgressBar -Percent 100 -Label $Label -Extra ($sw.Elapsed.ToString("mm\:ss")) -Done
         } elseif ($lastEmitted -lt 100) {
-            Write-Output ("[DISM_PCT][100][{0}]" -f $Label)
+            Write-Host ("[DISM_PCT][100][{0}]" -f $Label)
         }
         return ([System.BitConverter]::ToString($sha.Hash).Replace("-", ""))
     } finally {

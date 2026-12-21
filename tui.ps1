@@ -466,7 +466,7 @@ function Invoke-Tui {
         $global:LASTEXITCODE = 0
         $stagePattern = '^\[STAGE (\d+)/4\]\[(\d+)%\]\s*(.*)$'
         $dismPattern  = '^\[DISM_PCT\]\[(\d+)\]\[(.*)\]$'
-        & $buildScript @buildArgs 2>&1 | ForEach-Object {
+        & $buildScript @buildArgs *>&1 | ForEach-Object {
             $line = [string]$_
             if ($line -match $dismPattern) {
                 Render-DismSubProgress -Percent ([int]$Matches[1]) -Label $Matches[2]
