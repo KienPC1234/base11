@@ -164,6 +164,23 @@ function Set-DesktopWallpaperNow {
         return
     }
 
+    # Wait briefly for Explorer shell to initialize during FirstLogonCommands
+    for ($w = 0; $w -lt 15; $w++) {
+        if ($null -ne (Get-Process -Name "explorer" -ErrorAction SilentlyContinue)) {
+            break
+        }
+        Start-Sleep -Seconds 1
+    }
+
+    try {
+        $deskKey = "HKCU:\Control Panel\Desktop"
+        Set-ItemProperty -LiteralPath $deskKey -Name "Wallpaper" -Value $wpPath -Force -ErrorAction SilentlyContinue
+        Set-ItemProperty -LiteralPath $deskKey -Name "WallpaperStyle" -Value "10" -Force -ErrorAction SilentlyContinue
+        Set-ItemProperty -LiteralPath $deskKey -Name "TileWallpaper" -Value "0" -Force -ErrorAction SilentlyContinue
+    } catch {
+        # Best-effort registry sync
+    }
+
     if (-not ("Base11Native.Wallpaper" -as [type])) {
         Add-Type -TypeDefinition @"
 using System;
@@ -321,23 +338,35 @@ function Resolve-WingetExe {
     return $found
 }
 
+function Test-WingetUsable {
+    param([AllowNull()][string]$ExePath)
+    if ([string]::IsNullOrWhiteSpace($ExePath)) { return $false }
+    try {
+        $ver = & $ExePath --version 2>&1
+        return ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace([string]$ver))
+    } catch {
+        return $false
+    }
+}
+
 function Ensure-WingetSafe {
     param([string]$DownloadUrl)
 
     $exe = Resolve-WingetExe
-    if (-not [string]::IsNullOrWhiteSpace($exe)) {
+    if (Test-WingetUsable -ExePath $exe) {
         return $exe
     }
 
     Write-Log -Message "Registering Microsoft.DesktopAppInstaller..." -Level "INFO"
     try {
         Add-AppxPackage -RegisterByFamilyName -MainPackage "Microsoft.DesktopAppInstaller_8wekyb3d8bbwe" -ErrorAction Stop
+        Start-Sleep -Seconds 2
     } catch {
         Write-Log -Message "RegisterByFamilyName skipped: $($_.Exception.Message)" -Level "WARN"
     }
 
     $exe = Resolve-WingetExe
-    if (-not [string]::IsNullOrWhiteSpace($exe)) {
+    if (Test-WingetUsable -ExePath $exe) {
         return $exe
     }
 
@@ -347,6 +376,7 @@ function Ensure-WingetSafe {
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
         Invoke-WebRequest -Uri $DownloadUrl -OutFile $tempBundle -UseBasicParsing -ErrorAction Stop
         Add-AppxPackage -Path $tempBundle -ErrorAction Stop
+        Start-Sleep -Seconds 2
     } catch {
         Write-Log -Message "Could not download/install App Installer: $($_.Exception.Message)" -Level "WARN"
     } finally {
@@ -355,7 +385,11 @@ function Ensure-WingetSafe {
         }
     }
 
-    return (Resolve-WingetExe)
+    $exe = Resolve-WingetExe
+    if (Test-WingetUsable -ExePath $exe) {
+        return $exe
+    }
+    return $null
 }
 
 function Install-PackagesSafe {
