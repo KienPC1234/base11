@@ -39,7 +39,7 @@ function Write-Banner {
     $adkBadge = if (-not [string]::IsNullOrWhiteSpace($OscdimgPath)) { "${AnsiGreen}READY${AnsiReset}" } else { "${AnsiYellow}MISSING${AnsiReset}" }
 
     Write-Host "${AnsiCyan}${AnsiBold}====================================================================${AnsiReset}"
-    Write-Host "${AnsiCyan}${AnsiBold}  BASE11 // Windows 11 26H2 Builder v0.2.0${AnsiReset}"
+    Write-Host "${AnsiCyan}${AnsiBold}  BASE11 // Windows 11 26H2 Builder v0.4.1${AnsiReset}"
     Write-Host "${AnsiCyan}${AnsiBold}====================================================================${AnsiReset}"
     Write-Host "  Privileges: $adminBadge    |    Windows ADK (oscdimg): $adkBadge"
     Write-Host "${AnsiDim}--------------------------------------------------------------------${AnsiReset}"
@@ -326,6 +326,16 @@ function Invoke-Tui {
         return 0
     }
 
+    Write-Banner -IsAdmin $isAdmin -OscdimgPath $oscdimgPath
+    Write-Host "${AnsiBold}Optional: ESD Compression${AnsiReset}"
+    Write-Host "${AnsiDim}  Compresses install.wim -> install.esd (/Compress:recovery) to shrink ISO size.${AnsiReset}"
+    Write-Host "${AnsiDim}  Takes several extra minutes. Default is No (faster first build).${AnsiReset}"
+    Write-Host ""
+    Write-Host -NoNewline "  Enable ESD compression? [y/N]: "
+    $esdKey = [Console]::ReadKey($true)
+    Write-Host $esdKey.KeyChar
+    $useEsd = ($esdKey.Key -eq [ConsoleKey]::Y)
+
     $customPackagesPath = ""
     if ($pkgResult.Changed) {
         if (-not (Test-Path -LiteralPath $WorkDir)) {
@@ -348,6 +358,7 @@ function Invoke-Tui {
     Write-Host "  Source ISO      : $isoPath"
     Write-Host "  Profile         : $($mergedProfile.name) (chain: $($mergedProfile.chain -join ' -> '))"
     Write-Host "  Mode            : $mode"
+    Write-Host "  ESD Compression : $(if ($useEsd) { 'Yes (/Compress:recovery)' } else { 'No (install.wim)' })"
     Write-Host "  Output ISO      : $outputPath"
     Write-Host "  Winget packages : $($pkgResult.SelectedPackages.Count) selected$(if ($pkgResult.Changed) { ' (custom)' } else { ' (profile default)' })"
     if ($pkgResult.SelectedPackages.Count -gt 0) {
@@ -375,6 +386,9 @@ function Invoke-Tui {
     }
     if ($mode -eq "DryRun") {
         $buildArgs.DryRun = $true
+    }
+    if ($useEsd) {
+        $buildArgs.UseEsd = $true
     }
 
     Write-Host ""

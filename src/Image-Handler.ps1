@@ -218,6 +218,39 @@ function Dismount-AndCommitImage {
     Write-Output "[Image] Image committed and unmounted successfully."
 }
 
+function Convert-WimToEsd {
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $true)][hashtable]$Context
+    )
+
+    $sourcesDir = Join-Path $Context.ExtractDir "sources"
+    $installWim = Join-Path $sourcesDir "install.wim"
+    $installEsd = Join-Path $sourcesDir "install.esd"
+
+    if (-not (Test-Path -LiteralPath $installWim -PathType Leaf)) {
+        throw "Cannot compress to ESD: source file not found at '$installWim'."
+    }
+
+    if (Test-Path -LiteralPath $installEsd) {
+        Remove-Item -LiteralPath $installEsd -Force
+    }
+
+    Write-BuildProgress -Stage 4 -Percent 89 -Message "Compressing install.wim to install.esd (recovery mode; this may take several minutes)..."
+    Write-Output "[ESD] Starting recovery compression: $installWim -> $installEsd"
+    Write-Output "[ESD] Note: /Compress:recovery is CPU-intensive and typically takes several extra minutes."
+
+    & dism.exe /Export-Image "/SourceImageFile:$installWim" /SourceIndex:1 "/DestinationImageFile:$installEsd" /Compress:recovery /CheckIntegrity | Out-Host
+    if ($LASTEXITCODE -ne 0) {
+        throw "DISM /Export-Image (ESD compression) failed with exit code $LASTEXITCODE."
+    }
+
+    Remove-Item -LiteralPath $installWim -Force
+    $Context.WimPath = $installEsd
+    $esdSizeGB = [math]::Round(((Get-Item -LiteralPath $installEsd).Length / 1GB), 2)
+    Write-Output "[ESD] Compression complete: $installEsd (${esdSizeGB} GB). Removed temporary install.wim."
+}
+
 function Invoke-InjectBootDrivers {
     [CmdletBinding()]
     param(

@@ -15,6 +15,7 @@ param(
     [string]$OutputPath = "$PSScriptRoot\output\Base11_26H2_$Profile.iso",
     [string]$CustomPackagesPath = "",
     [string]$DriversPath = (Join-Path $PSScriptRoot "drivers"),
+    [switch]$UseEsd,
     [switch]$DryRun
 )
 
@@ -82,13 +83,14 @@ $context = @{
     ImageMounted       = $false
     BootImageMounted   = $false
     LoadedHives        = [System.Collections.Generic.List[string]]::new()
+    UseEsd             = [bool]$UseEsd
     DryRun             = [bool]$DryRun
 }
 
 $exitCode = 0
 
 try {
-    Write-Output "base11 v0.4.0 - Offline Windows 11 26H2 Customizer"
+    Write-Output "base11 v0.4.1 - Offline Windows 11 26H2 Customizer"
     Write-Output "Log file    : $logFile"
     Write-Output "Profile     : $Profile"
     Write-Output "Edition     : $Edition"
@@ -96,6 +98,7 @@ try {
     Write-Output "WorkDir     : $WorkDir"
     Write-Output "DriversPath : $DriversPath"
     Write-Output "OutputPath  : $OutputPath"
+    Write-Output "UseEsd      : $([bool]$UseEsd)"
     if (-not [string]::IsNullOrWhiteSpace($resolvedCustomPackagesPath)) {
         Write-Output "CustomPkgs  : $resolvedCustomPackagesPath"
     }
@@ -103,7 +106,7 @@ try {
     Write-Output ""
 
     # Step 1: Environment check (Stage 1: 0% -> 15%)
-    Write-BuildProgress -Stage 1 -Percent 0 -Message "Starting base11 v0.4.0 build pipeline..."
+    Write-BuildProgress -Stage 1 -Percent 0 -Message "Starting base11 v0.4.1 build pipeline..."
     $envResult = $null
     Test-BuildEnvironment -Context $context -AllowMissingPrerequisites:$DryRun | ForEach-Object {
         if ($_ -is [pscustomobject] -and $null -ne $_.PSObject.Properties["Passed"]) {
@@ -176,6 +179,7 @@ try {
         Write-Output "  $($effectivePackages -join ', ')"
         Write-Output "Staged autounattend : $(Join-Path $context.ExtractDir 'autounattend.xml')"
         Write-Output "Staged OEM payload  : $(Join-Path $context.ExtractDir '$OEM$\$1\Base11')"
+        Write-Output "Image compression   : $(if ($UseEsd) { 'ESD (/Compress:recovery, slower, smaller ISO)' } else { 'WIM (default, faster build)' })"
         Write-Output "Environment ready   : $($envResult.Passed)"
         Write-Output ""
         Write-BuildProgress -Stage 4 -Percent 100 -Message "DryRun complete. No images were mounted or modified."
@@ -192,6 +196,11 @@ try {
 
         # Step 5b: Inject boot drivers into boot.wim index 2 if present
         Invoke-InjectBootDrivers -Context $context -BootWimIndex 2
+
+        # Step 5c: Optional recovery ESD compression
+        if ($UseEsd) {
+            Convert-WimToEsd -Context $context
+        }
 
         # Step 6: Stage unattended files and build dual-boot ISO (Stage 4: 88% -> 100%)
         Invoke-BuildIso -Context $context -MergedProfile $mergedProfile
