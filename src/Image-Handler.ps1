@@ -11,15 +11,11 @@ function Reset-Directory {
         try {
             Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop
         } catch {
-            Write-Warning "[Image] Standard cleanup blocked on '$Path' (likely interrupted WIM mount). Running DISM /Cleanup-Mountpoints and ACL recovery..."
+            Write-Warning "[Image] Standard cleanup blocked on '$Path'. Running DISM /Cleanup-Mountpoints..."
             & dism.exe /Cleanup-Mountpoints 2>&1 | Out-Null
+            & cmd.exe /c "rd /s /q `"$Path`"" 2>&1 | Out-Null
             if (Test-Path -LiteralPath $Path) {
-                & takeown.exe /F $Path /R /D Y 2>&1 | Out-Null
-                & icacls.exe $Path /grant "*S-1-5-32-544:F" /T /C /Q 2>&1 | Out-Null
-                & cmd.exe /c "rd /s /q `"$Path`"" 2>&1 | Out-Null
-            }
-            if (Test-Path -LiteralPath $Path) {
-                Remove-Item -LiteralPath $Path -Recurse -Force -ErrorAction Stop
+                throw "Directory '$Path' is locked by an interrupted WIM mount. Pass a fresh -WorkDir (e.g. '.\work\run2') or reboot to release WimFsf handles."
             }
         }
     }
