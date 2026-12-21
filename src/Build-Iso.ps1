@@ -31,13 +31,13 @@ function Invoke-BuildIso {
     $oemBase11Dir = Join-Path $extractDir '$OEM$\$1\Base11'
     New-Item -ItemType Directory -Path $oemBase11Dir -Force | Out-Null
 
-    Write-Output "[ISO] Staging post-install.ps1 and packages.json into `$OEM`$\$1\Base11..."
+    Write-Output '[ISO] Staging post-install.ps1 and packages.json into $OEM$\$1\Base11...'
     Copy-Item -LiteralPath $postInstallSrc -Destination (Join-Path $oemBase11Dir "post-install.ps1") -Force
 
     $benchmarkSrc = Join-Path $Context.RepoRoot "scripts\Benchmark-Base11.ps1"
     if (Test-Path -LiteralPath $benchmarkSrc -PathType Leaf) {
         Copy-Item -LiteralPath $benchmarkSrc -Destination (Join-Path $oemBase11Dir "Benchmark-Base11.ps1") -Force
-        Write-Output "[ISO] Staged Benchmark-Base11.ps1 into `$OEM`$\$1\Base11\"
+        Write-Output '[ISO] Staged Benchmark-Base11.ps1 into $OEM$\$1\Base11\'
     } else {
         Write-Warning "[ISO] Benchmark script not found at '$benchmarkSrc'. Skipping."
     }
