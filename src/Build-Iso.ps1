@@ -102,22 +102,17 @@ function Invoke-BuildIso {
         Remove-Item -LiteralPath $outputPath -Force
     }
 
-    $bootDataArg = "-bootdata:2#p0,e,b`"$biosBoot`"#pEF,e,b`"$uefiBoot`""
-    $oscdimgArgs = @(
-        "-m",
-        "-o",
-        "-u2",
-        "-udfver102",
-        $bootDataArg,
-        $extractDir,
-        $outputPath
-    )
+    $bootDataArg = "-bootdata:2#p0,e,b$biosBoot#pEF,e,b$uefiBoot"
+    $argLine = "-m -o -u2 -udfver102 -bootdata:2#p0,e,b`"$biosBoot`"#pEF,e,b`"$uefiBoot`" `"$extractDir`" `"$outputPath`""
+    if (-not ($biosBoot -match '\s' -or $uefiBoot -match '\s')) {
+        $argLine = "-m -o -u2 -udfver102 $bootDataArg `"$extractDir`" `"$outputPath`""
+    }
 
     Write-BuildProgress -Stage 4 -Percent 93 -Message "Building dual-boot ISO with oscdimg.exe..."
     Write-Output "[ISO] Building dual-boot (BIOS + UEFI) ISO: $outputPath"
-    & $Context.OscdimgPath @oscdimgArgs | Out-Host
-    if ($LASTEXITCODE -ne 0) {
-        throw "oscdimg.exe failed with exit code $LASTEXITCODE."
+    $oscdimgProc = Start-Process -FilePath $Context.OscdimgPath -ArgumentList $argLine -NoNewWindow -Wait -PassThru
+    if ($oscdimgProc.ExitCode -ne 0) {
+        throw "oscdimg.exe failed with exit code $($oscdimgProc.ExitCode)."
     }
 
     if (-not (Test-Path -LiteralPath $outputPath -PathType Leaf)) {
