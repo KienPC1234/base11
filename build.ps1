@@ -98,12 +98,16 @@ try {
     $gTL = [string][char]0x2554; $gTR = [string][char]0x2557
     $gBL = [string][char]0x255A; $gBR = [string][char]0x255D
     $gDH = [string][char]0x2550; $gDV = [string][char]0x2551
-    $bar = $gDH * 66
+    $innerWidth = 66
+    $bar = $gDH * $innerWidth
+    $titleLeft = "  BASE11  //  Windows 11 26H2 Offline ISO Builder"
+    $titleRight = "v0.6.1  "
+    $titlePad = " " * [math]::Max(1, ($innerWidth - $titleLeft.Length - $titleRight.Length))
     $modeLabel = if ($DryRun) { "DryRun" } elseif ($UseEsd) { "Build (ESD)" } else { "Build (WIM)" }
 
     Write-Host ""
     Write-Host "  $gTL$bar$gTR" -ForegroundColor Cyan
-    Write-Host "  $gDV  BASE11  //  Windows 11 26H2 Offline ISO Builder        v0.6.1  $gDV" -ForegroundColor Cyan
+    Write-Host "  $gDV$titleLeft$titlePad$titleRight$gDV" -ForegroundColor Cyan
     Write-Host "  $gBL$bar$gBR" -ForegroundColor Cyan
     Write-Host ("   Profile : {0,-12}  Edition : {1,-20}  Mode : {2}" -f $Profile, $Edition, $modeLabel) -ForegroundColor White
     Write-Host ("   Source  : {0}" -f $resolvedIsoPath) -ForegroundColor DarkGray

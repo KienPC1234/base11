@@ -36,6 +36,12 @@ function Invoke-DismClean {
 
     $gFull  = [string][char]0x2588
     $gEmpty = [string][char]0x2591
+    $gDone  = [string][char]0x2713
+    $spinFrames = @(
+        [string][char]0x280B, [string][char]0x2819, [string][char]0x2839, [string][char]0x2838,
+        [string][char]0x283C, [string][char]0x2834, [string][char]0x2826, [string][char]0x2827,
+        [string][char]0x2807, [string][char]0x280F
+    )
     $barWidth = 24
     $isInteractive = $false
     try {
@@ -59,7 +65,10 @@ function Invoke-DismClean {
 
     $progressRegex = '^\s*\[=*\s*(\d+(?:\.\d+)?)%\s*=*\]\s*$'
     $noiseRegex = '^(Deployment Image Servicing and Management tool|Version:\s*\d|Image Version:\s*\d|\s*$)'
-    $lastPct = -1
+    $currentPct = 0
+    $lastEmittedPct = -10
+    $spinIdx = 0
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
     $errorLines = [System.Collections.Generic.List[string]]::new()
 
     try {
@@ -67,45 +76,63 @@ function Invoke-DismClean {
         $stderrTask = $proc.StandardError.ReadToEndAsync()
         $reader = $proc.StandardOutput
         $buf = [System.Text.StringBuilder]::new()
+        $charBuf = [char[]]::new(256)
+        $readTask = $reader.ReadAsync($charBuf, 0, $charBuf.Length)
 
-        while (-not $reader.EndOfStream) {
-            $chInt = $reader.Read()
-            if ($chInt -lt 0) { break }
-            $ch = [char]$chInt
-            if ($ch -eq "`r" -or $ch -eq "`n") {
-                if ($buf.Length -gt 0) {
-                    $line = $buf.ToString()
-                    [void]$buf.Clear()
+        while ($true) {
+            if ($readTask.Wait(120)) {
+                $count = $readTask.Result
+                if ($count -le 0) { break }
+                for ($i = 0; $i -lt $count; $i++) {
+                    $ch = $charBuf[$i]
+                    if ($ch -eq "`r" -or $ch -eq "`n") {
+                        if ($buf.Length -gt 0) {
+                            $line = $buf.ToString()
+                            [void]$buf.Clear()
 
-                    if ($line -match $progressRegex) {
-                        $pct = [int][math]::Floor([double]$Matches[1])
-                        if ($pct -ne $lastPct) {
-                            $lastPct = $pct
-                            if ($isInteractive) {
-                                $filled = [int][math]::Floor(($pct / 100.0) * $barWidth)
-                                $bar = ($gFull * $filled) + ($gEmpty * ($barWidth - $filled))
-                                [Console]::Write(("`r  [DISM] [{0}] {1,3}%  {2,-38}" -f $bar, $pct, $Label))
+                            if ($line -match $progressRegex) {
+                                $pct = [int][math]::Floor([double]$Matches[1])
+                                if ($pct -gt $currentPct) { $currentPct = $pct }
+                                if (-not $isInteractive -and ($currentPct -ge ($lastEmittedPct + 2) -or $currentPct -eq 100)) {
+                                    $lastEmittedPct = $currentPct
+                                    Write-Output ("[DISM_PCT][{0}][{1}]" -f $currentPct, $Label)
+                                }
+                            } elseif ($line -notmatch $noiseRegex) {
+                                if ($line -match '(?i)error|failed|warning') {
+                                    $errorLines.Add($line.Trim())
+                                }
                             }
                         }
-                    } elseif ($line -notmatch $noiseRegex) {
-                        if ($line -match '(?i)error|failed|warning') {
-                            $errorLines.Add($line.Trim())
-                        }
+                    } else {
+                        [void]$buf.Append($ch)
                     }
                 }
-            } else {
-                [void]$buf.Append($ch)
+                $readTask = $reader.ReadAsync($charBuf, 0, $charBuf.Length)
+            }
+
+            if ($isInteractive) {
+                $frame = $spinFrames[$spinIdx % $spinFrames.Count]
+                $spinIdx++
+                $filled = [int][math]::Floor(($currentPct / 100.0) * $barWidth)
+                $bar = ($gFull * $filled) + ($gEmpty * ($barWidth - $filled))
+                $elapsed = $sw.Elapsed.ToString("mm\:ss")
+                [Console]::Write(("`r  {0} [{1}] {2,3}%  {3,-28} ({4})  " -f $frame, $bar, $currentPct, $Label, $elapsed))
             }
         }
 
         $proc.WaitForExit()
+        $sw.Stop()
         $stderrText = $stderrTask.GetAwaiter().GetResult()
+        $elapsed = $sw.Elapsed.ToString("mm\:ss")
 
-        if ($isInteractive -and $lastPct -ge 0) {
-            $finalPct = if ($proc.ExitCode -eq 0) { 100 } else { $lastPct }
+        if ($isInteractive) {
+            $finalPct = if ($proc.ExitCode -eq 0) { 100 } else { $currentPct }
             $filled = [int][math]::Floor(($finalPct / 100.0) * $barWidth)
             $bar = ($gFull * $filled) + ($gEmpty * ($barWidth - $filled))
-            [Console]::WriteLine(("`r  [DISM] [{0}] {1,3}%  {2,-38}" -f $bar, $finalPct, $Label))
+            $badge = if ($proc.ExitCode -eq 0) { $gDone } else { "!" }
+            [Console]::WriteLine(("`r  {0} [{1}] {2,3}%  {3,-28} ({4})  " -f $badge, $bar, $finalPct, $Label, $elapsed))
+        } elseif ($proc.ExitCode -eq 0 -and $lastEmittedPct -lt 100) {
+            Write-Output ("[DISM_PCT][100][{0}]" -f $Label)
         }
 
         foreach ($errLine in $errorLines) {

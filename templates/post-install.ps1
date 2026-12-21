@@ -125,11 +125,19 @@ function Write-Header {
     )
 
     try { Clear-Host } catch {}
-    $dBar = $G_DH * 62
+    $innerW = 62
+    $dBar = $G_DH * $innerW
+    $line1 = "  BASE11  //  Post-Install Provisioning"
+    $line1Pad = " " * [math]::Max(1, ($innerW - $line1.Length))
+    $mTrim = if ($Model.Length -gt 40) { $Model.Substring(0, 37) + "..." } else { $Model }
+    $line2Left = "  $mTrim"
+    $line2Right = "base11 v$Version  "
+    $line2Pad = " " * [math]::Max(1, ($innerW - $line2Left.Length - $line2Right.Length))
+
     Write-Host ""
     Write-Host "  $G_TL$dBar$G_TR" -ForegroundColor Cyan
-    Write-Host "  $G_DV  BASE11  //  Post-Install Provisioning                       $G_DV" -ForegroundColor Cyan
-    Write-Host ("  $G_DV  {0,-42}  base11 v{1,-7} $G_DV" -f $Model, $Version) -ForegroundColor DarkCyan
+    Write-Host "  $G_DV$line1$line1Pad$G_DV" -ForegroundColor Cyan
+    Write-Host "  $G_DV$line2Left$line2Pad$line2Right$G_DV" -ForegroundColor DarkCyan
     Write-Host "  $G_BL$dBar$G_BR" -ForegroundColor Cyan
     Write-Host ("   Profile: {0}   |   Log: {1}" -f $ProfileName, $LogFile) -ForegroundColor DarkGray
     Write-Host ""

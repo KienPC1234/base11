@@ -59,6 +59,13 @@ $G_UP    = [string][char]0x2191
 $G_DN    = [string][char]0x2193
 $G_FULL  = [string][char]0x2588
 $G_EMPTY = [string][char]0x2591
+$G_SPIN  = @(
+    [string][char]0x280B, [string][char]0x2819, [string][char]0x2839, [string][char]0x2838,
+    [string][char]0x283C, [string][char]0x2834, [string][char]0x2826, [string][char]0x2827,
+    [string][char]0x2807, [string][char]0x280F
+)
+$script:TuiSpinIdx = 0
+$script:TuiDismActive = $false
 
 function Format-Truncate {
     param(
@@ -80,12 +87,16 @@ function Write-Banner {
     try { Clear-Host } catch {}
     $adminBadge = if ($IsAdmin) { "${AnsiGreen}$G_DOT ADMIN${AnsiReset}" } else { "${AnsiYellow}$G_DOT STANDARD${AnsiReset}" }
     $adkBadge   = if (-not [string]::IsNullOrWhiteSpace($OscdimgPath)) { "${AnsiGreen}$G_DOT ADK READY${AnsiReset}" } else { "${AnsiRed}$G_DOT ADK MISSING${AnsiReset}" }
-    $dBar = $G_DH * 70
-    $sBar = $G_SH * 70
+    $innerW = 70
+    $dBar = $G_DH * $innerW
+    $sBar = $G_SH * $innerW
+    $tLeftPlain  = "  BASE11  //  Windows 11 26H2 Offline Builder"
+    $tRightPlain = "v0.6.1  "
+    $tPad = " " * [math]::Max(1, ($innerW - $tLeftPlain.Length - $tRightPlain.Length))
 
     Write-Host ""
     Write-Host "  ${AnsiCyan}${AnsiBold}$G_TL$dBar$G_TR${AnsiReset}"
-    Write-Host "  ${AnsiCyan}${AnsiBold}$G_DV${AnsiReset}  ${AnsiWhite}${AnsiBold}BASE11${AnsiReset}  ${AnsiDim}//${AnsiReset}  ${AnsiBlue}Windows 11 26H2 Offline Builder${AnsiReset}                 ${AnsiDim}v0.6.1${AnsiReset}  ${AnsiCyan}${AnsiBold}$G_DV${AnsiReset}"
+    Write-Host "  ${AnsiCyan}${AnsiBold}$G_DV${AnsiReset}  ${AnsiWhite}${AnsiBold}BASE11${AnsiReset}  ${AnsiDim}//${AnsiReset}  ${AnsiBlue}Windows 11 26H2 Offline Builder${AnsiReset}$tPad${AnsiDim}v0.6.1${AnsiReset}  ${AnsiCyan}${AnsiBold}$G_DV${AnsiReset}"
     Write-Host "  ${AnsiCyan}${AnsiBold}$G_BL$dBar$G_BR${AnsiReset}"
     Write-Host "   $adminBadge     $adkBadge"
     Write-Host ""
@@ -338,12 +349,45 @@ function Render-ProgressBar {
         [Parameter(Mandatory = $true)][string]$Message
     )
 
+    if ($script:TuiDismActive) {
+        try { [Console]::WriteLine("") } catch {}
+        $script:TuiDismActive = $false
+    }
     $barWidth = 30
     $clamped = [math]::Max(0, [math]::Min(100, $Percent))
     $filled = [int][math]::Floor(($clamped / 100.0) * $barWidth)
     $empty = $barWidth - $filled
     $bar = ("${AnsiGreen}" + ($G_FULL * $filled) + "${AnsiDim}" + ($G_EMPTY * $empty) + "${AnsiReset}")
-    Write-Host ("  ${AnsiCyan}[STAGE {0}/4]{AnsiReset} [{1}] {2,3}%  {3}" -f $Stage, $bar, $clamped, $Message)
+    $icon = if ($clamped -ge 100) { "${AnsiGreen}$G_CHK${AnsiReset}" } else { "${AnsiCyan}$($G_SPIN[$script:TuiSpinIdx % $G_SPIN.Count])${AnsiReset}" }
+    $script:TuiSpinIdx++
+    Write-Host ("  $icon ${AnsiCyan}[STAGE {0}/4]{AnsiReset} [{1}] {2,3}%  {3}" -f $Stage, $bar, $clamped, $Message)
+}
+
+function Render-DismSubProgress {
+    param(
+        [Parameter(Mandatory = $true)][int]$Percent,
+        [Parameter(Mandatory = $true)][string]$Label
+    )
+
+    $barWidth = 24
+    $clamped = [math]::Max(0, [math]::Min(100, $Percent))
+    $filled = [int][math]::Floor(($clamped / 100.0) * $barWidth)
+    $empty = $barWidth - $filled
+    $bar = ("${AnsiBlue}" + ($G_FULL * $filled) + "${AnsiDim}" + ($G_EMPTY * $empty) + "${AnsiReset}")
+    $icon = if ($clamped -ge 100) { "${AnsiGreen}$G_CHK${AnsiReset}" } else { "${AnsiCyan}$($G_SPIN[$script:TuiSpinIdx % $G_SPIN.Count])${AnsiReset}" }
+    $script:TuiSpinIdx++
+    $lineText = ("`r    $icon [DISM] [{0}] {1,3}%  {2,-34}" -f $bar, $clamped, (Format-Truncate $Label 34))
+    try {
+        [Console]::Write($lineText)
+        if ($clamped -ge 100) {
+            [Console]::WriteLine("")
+            $script:TuiDismActive = $false
+        } else {
+            $script:TuiDismActive = $true
+        }
+    } catch {
+        Write-Host $lineText.TrimStart("`r")
+    }
 }
 
 function Invoke-Tui {
@@ -421,17 +465,30 @@ function Invoke-Tui {
 
         $global:LASTEXITCODE = 0
         $stagePattern = '^\[STAGE (\d+)/4\]\[(\d+)%\]\s*(.*)$'
+        $dismPattern  = '^\[DISM_PCT\]\[(\d+)\]\[(.*)\]$'
         & $buildScript @buildArgs 2>&1 | ForEach-Object {
             $line = [string]$_
-            if ($line -match $stagePattern) {
+            if ($line -match $dismPattern) {
+                Render-DismSubProgress -Percent ([int]$Matches[1]) -Label $Matches[2]
+            } elseif ($line -match $stagePattern) {
                 Render-ProgressBar -Stage ([int]$Matches[1]) -Percent ([int]$Matches[2]) -Message $Matches[3]
-            } elseif ($line -match '^WARNING:') {
-                Write-Host "   ${AnsiYellow}$line${AnsiReset}"
-            } elseif ($line -match '^\[OK\]') {
-                Write-Host "   ${AnsiGreen}$line${AnsiReset}"
             } else {
-                Write-Host "   ${AnsiDim}$line${AnsiReset}"
+                if ($script:TuiDismActive) {
+                    try { [Console]::WriteLine("") } catch {}
+                    $script:TuiDismActive = $false
+                }
+                if ($line -match '^WARNING:') {
+                    Write-Host "   ${AnsiYellow}$line${AnsiReset}"
+                } elseif ($line -match '^\[OK\]') {
+                    Write-Host "   ${AnsiGreen}$line${AnsiReset}"
+                } else {
+                    Write-Host "   ${AnsiDim}$line${AnsiReset}"
+                }
             }
+        }
+        if ($script:TuiDismActive) {
+            try { [Console]::WriteLine("") } catch {}
+            $script:TuiDismActive = $false
         }
         $lastExit = $LASTEXITCODE
 
