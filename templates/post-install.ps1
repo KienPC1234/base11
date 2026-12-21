@@ -1,219 +1,155 @@
+﻿<#
+.SYNOPSIS
+    base11 first-logon provisioning script (fault-tolerant, safe-skip, modern console UI).
+.DESCRIPTION
+    Applies desktop wallpaper, adaptive power plan, telemetry task disables,
+    Microsoft Edge browser removal (preserving WebView2), connectivity check,
+    winget bootstrap, and silent package installation.
+    Every step is isolated with try/catch so no single failure aborts the run.
+#>
 [CmdletBinding()]
 param(
     [string]$BaseDir = $PSScriptRoot,
     [string]$PackagesFile = (Join-Path $PSScriptRoot "packages.json"),
+    [string]$ReleaseFile = (Join-Path $PSScriptRoot "release.json"),
     [string]$LogFile = (Join-Path $PSScriptRoot "install.log"),
     [int]$NetworkWaitSeconds = 60,
     [int]$NetworkPollIntervalSeconds = 5,
-    [string]$WingetDownloadUrl = "https://aka.ms/getwinget"
+    [string]$WingetDownloadUrl = "https://aka.ms/getwinget",
+    [int]$AutoCloseSeconds = 12,
+    [switch]$SkipPause
 )
 
-Set-StrictMode -Version Latest
-$ErrorActionPreference = "Stop"
+# Deliberately use Continue at script scope so non-terminating errors do not crash the window.
+$ErrorActionPreference = "Continue"
+$ProgressPreference = "SilentlyContinue"
 
-function Write-InstallLog {
+try {
+    [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+    $host.UI.RawUI.WindowTitle = "base11 // Post-Install Provisioning"
+} catch {
+    # Ignore if running in a non-interactive host
+}
+
+if ([string]::IsNullOrWhiteSpace($BaseDir)) {
+    $BaseDir = "C:\Base11"
+}
+if ([string]::IsNullOrWhiteSpace($PackagesFile)) {
+    $PackagesFile = Join-Path $BaseDir "packages.json"
+}
+if ([string]::IsNullOrWhiteSpace($ReleaseFile)) {
+    $ReleaseFile = Join-Path $BaseDir "release.json"
+}
+if ([string]::IsNullOrWhiteSpace($LogFile)) {
+    $LogFile = Join-Path $BaseDir "install.log"
+}
+
+try {
+    if (-not (Test-Path -LiteralPath $BaseDir)) {
+        New-Item -ItemType Directory -Path $BaseDir -Force | Out-Null
+    }
+} catch {
+    $fallbackDir = Join-Path $env:TEMP "Base11"
+    New-Item -ItemType Directory -Path $fallbackDir -Force -ErrorAction SilentlyContinue | Out-Null
+    $LogFile = Join-Path $fallbackDir "install.log"
+}
+
+$script:Stats = @{
+    Ok     = 0
+    Skip   = 0
+    Warn   = 0
+    Failed = 0
+}
+$script:FailedItems = [System.Collections.Generic.List[string]]::new()
+$transcriptStarted = $false
+
+function Write-Log {
     param(
         [Parameter(Mandatory = $true)][string]$Message,
-        [ValidateSet("INFO", "WARN", "ERROR")][string]$Level = "INFO"
-    )
-    $timestamp = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
-    $entry = "[$timestamp] [$Level] $Message"
-    Write-Output $entry
-    Add-Content -Path $LogFile -Value $entry -Encoding UTF8
-}
-
-function Test-InternetConnectivity {
-    $endpoints = @("winget.azureedge.net", "aka.ms", "www.microsoft.com")
-    foreach ($endpoint in $endpoints) {
-        try {
-            $result = Test-NetConnection -ComputerName $endpoint -Port 443 -WarningAction SilentlyContinue -ErrorAction Stop
-            if ($result.TcpTestSucceeded) {
-                return $true
-            }
-        } catch {
-            continue
-        }
-    }
-    return $false
-}
-
-function Wait-ForInternet {
-    param(
-        [int]$TimeoutSeconds = 60,
-        [int]$PollSeconds = 5
+        [ValidateSet("INFO", "OK", "SKIP", "WARN", "ERROR")][string]$Level = "INFO"
     )
 
-    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
-    $attempt = 0
-
-    while ((Get-Date) -lt $deadline) {
-        $attempt++
-        Write-InstallLog -Message "Checking internet connectivity (attempt $attempt)..."
-        if (Test-InternetConnectivity) {
-            Write-InstallLog -Message "Internet connectivity confirmed."
-            return $true
-        }
-        $remaining = [int][math]::Max(0, ($deadline - (Get-Date)).TotalSeconds)
-        if ($remaining -le 0) {
-            break
-        }
-        $sleepFor = [math]::Min($PollSeconds, $remaining)
-        Write-InstallLog -Message "No connectivity yet. Retrying in ${sleepFor}s (${remaining}s remaining)..." -Level "WARN"
-        Start-Sleep -Seconds $sleepFor
-    }
-
-    return $false
-}
-
-function Resolve-WingetPath {
-    $cmd = Get-Command "winget.exe" -ErrorAction SilentlyContinue
-    if ($null -ne $cmd) {
-        return $cmd.Source
-    }
-
-    $localAppDataWinget = Join-Path $env:LOCALAPPDATA "Microsoft\WindowsApps\winget.exe"
-    if (Test-Path -LiteralPath $localAppDataWinget -PathType Leaf) {
-        return $localAppDataWinget
-    }
-
-    $candidates = Get-ChildItem -Path "$env:ProgramFiles\WindowsApps" -Filter "winget.exe" -Recurse -ErrorAction SilentlyContinue |
-        Select-Object -ExpandProperty FullName
-    if ($candidates) {
-        return $candidates | Select-Object -First 1
-    }
-
-    return $null
-}
-
-function Ensure-WingetAvailable {
-    param(
-        [Parameter(Mandatory = $true)][string]$DownloadUrl
-    )
-
-    $existing = Resolve-WingetPath
-    if (-not [string]::IsNullOrWhiteSpace($existing)) {
-        return $existing
-    }
-
-    Write-InstallLog -Message "winget.exe not found. Attempting to register Microsoft.DesktopAppInstaller..." -Level "WARN"
+    $ts = Get-Date -Format "yyyy-MM-dd HH:mm:ss"
+    $logLine = "[$ts] [$Level] $Message"
     try {
-        Add-AppxPackage -RegisterByFamilyName -MainPackage "Microsoft.DesktopAppInstaller_8wekyb3d8bbwe" -ErrorAction Stop
+        Add-Content -LiteralPath $LogFile -Value $logLine -Encoding UTF8 -ErrorAction SilentlyContinue
     } catch {
-        Write-InstallLog -Message "RegisterByFamilyName failed: $($_.Exception.Message)" -Level "WARN"
+        # Never crash on log write
     }
 
-    $afterRegister = Resolve-WingetPath
-    if (-not [string]::IsNullOrWhiteSpace($afterRegister)) {
-        Write-InstallLog -Message "winget.exe registered successfully: $afterRegister"
-        return $afterRegister
+    $color = switch ($Level) {
+        "OK"    { "Green" }
+        "SKIP"  { "DarkGray" }
+        "WARN"  { "Yellow" }
+        "ERROR" { "Red" }
+        default { "Gray" }
+    }
+    $badge = switch ($Level) {
+        "OK"    { "[OK]    " }
+        "SKIP"  { "[SKIP]  " }
+        "WARN"  { "[WARN]  " }
+        "ERROR" { "[FAILED]" }
+        default { "        " }
     }
 
-    Write-InstallLog -Message "Downloading latest App Installer bundle from $DownloadUrl..." -Level "WARN"
-    $tempBundle = Join-Path $BaseDir "Microsoft.DesktopAppInstaller.msixbundle"
-    try {
-        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-        Invoke-WebRequest -Uri $DownloadUrl -OutFile $tempBundle -UseBasicParsing -ErrorAction Stop
-        Add-AppxPackage -Path $tempBundle -ErrorAction Stop
-    } catch {
-        Write-InstallLog -Message "Failed to download or install App Installer bundle: $($_.Exception.Message)" -Level "ERROR"
-    } finally {
-        if (Test-Path -LiteralPath $tempBundle) {
-            Remove-Item -LiteralPath $tempBundle -Force -ErrorAction SilentlyContinue
-        }
+    switch ($Level) {
+        "OK"    { $script:Stats.Ok++ }
+        "SKIP"  { $script:Stats.Skip++ }
+        "WARN"  { $script:Stats.Warn++ }
+        "ERROR" { $script:Stats.Failed++ }
     }
 
-    return (Resolve-WingetPath)
+    Write-Host "  $badge $Message" -ForegroundColor $color
 }
 
-function Install-WingetPackageWithRetry {
+function Write-Header {
     param(
-        [Parameter(Mandatory = $true)][string]$WingetExe,
-        [Parameter(Mandatory = $true)][string]$PackageId,
-        [int]$MaxAttempts = 2
+        [string]$Model = "Base11 26H2",
+        [string]$ProfileName = "default",
+        [string]$Version = "0.6.0"
     )
 
-    for ($attempt = 1; $attempt -le $MaxAttempts; $attempt++) {
-        Write-InstallLog -Message "Installing '$PackageId' (attempt $attempt/$MaxAttempts)..."
-        try {
-            & $WingetExe install --id $PackageId --exact --silent --accept-package-agreements --accept-source-agreements 2>&1 |
-                ForEach-Object { Write-InstallLog -Message "  $_" }
-
-            if ($LASTEXITCODE -eq 0) {
-                Write-InstallLog -Message "[OK] $PackageId"
-                return $true
-            }
-
-            Write-InstallLog -Message "winget exited with code $LASTEXITCODE for '$PackageId' on attempt $attempt." -Level "WARN"
-        } catch {
-            Write-InstallLog -Message "Exception installing '$PackageId' on attempt $attempt`: $($_.Exception.Message)" -Level "WARN"
-        }
-
-        if ($attempt -lt $MaxAttempts) {
-            Write-InstallLog -Message "Retrying '$PackageId' in 5s..."
-            Start-Sleep -Seconds 5
-        }
-    }
-
-    Write-InstallLog -Message "[FAILED] $PackageId" -Level "ERROR"
-    return $false
+    Clear-Host
+    Write-Host ""
+    Write-Host "  ╔══════════════════════════════════════════════════════════════╗" -ForegroundColor Cyan
+    Write-Host "  ║  BASE11  //  Post-Install Provisioning                       ║" -ForegroundColor Cyan
+    Write-Host ("  ║  {0,-42}  base11 v{1,-7} ║" -f $Model, $Version) -ForegroundColor DarkCyan
+    Write-Host "  ╚══════════════════════════════════════════════════════════════╝" -ForegroundColor Cyan
+    Write-Host ("   Profile: {0}   |   Log: {1}" -f $ProfileName, $LogFile) -ForegroundColor DarkGray
+    Write-Host ""
 }
 
-function Remove-EdgeBrowser {
-    # Uninstalls ONLY Microsoft Edge Browser. Edge WebView2 Runtime is explicitly preserved.
-    Write-InstallLog -Message "Checking Microsoft Edge browser installation (preserving WebView2)..."
-    $edgeRoot = Join-Path ${env:ProgramFiles(x86)} "Microsoft\Edge\Application"
-    if (-not (Test-Path -LiteralPath $edgeRoot -PathType Container)) {
-        Write-InstallLog -Message "[SKIP] Microsoft Edge browser directory not found."
-        return
-    }
-
-    $setupExes = @(Get-ChildItem -LiteralPath $edgeRoot -Filter "setup.exe" -Recurse -File -ErrorAction SilentlyContinue |
-        Where-Object { $_.FullName -like "*\Installer\setup.exe" } |
-        Sort-Object LastWriteTime -Descending)
-
-    if ($setupExes.Count -eq 0) {
-        Write-InstallLog -Message "[SKIP] Edge Installer setup.exe not found."
-        return
-    }
-
-    $setupExe = $setupExes[0].FullName
-    try {
-        Write-InstallLog -Message "Running Edge uninstaller: $setupExe"
-        $proc = Start-Process -FilePath $setupExe -ArgumentList "--uninstall --system-level --verbose-logging --force-uninstall" -Wait -PassThru -ErrorAction Stop
-        Write-InstallLog -Message "[OK] Edge uninstall completed (exit code $($proc.ExitCode)). WebView2 preserved."
-    } catch {
-        Write-InstallLog -Message "[WARN] Edge uninstall failed: $($_.Exception.Message)" -Level "WARN"
-    }
-
-    $shortcuts = @(
-        (Join-Path $env:PUBLIC "Desktop\Microsoft Edge.lnk"),
-        (Join-Path $env:USERPROFILE "Desktop\Microsoft Edge.lnk")
+function Invoke-SafeStep {
+    param(
+        [Parameter(Mandatory = $true)][int]$Step,
+        [Parameter(Mandatory = $true)][int]$Total,
+        [Parameter(Mandatory = $true)][string]$Title,
+        [Parameter(Mandatory = $true)][scriptblock]$Action
     )
-    foreach ($lnk in $shortcuts) {
-        if (Test-Path -LiteralPath $lnk) {
-            Remove-Item -LiteralPath $lnk -Force -ErrorAction SilentlyContinue
-            Write-InstallLog -Message "[OK] Removed shortcut: $lnk"
-        }
+
+    Write-Host ""
+    Write-Host ("  ┌─ [{0}/{1}] {2}" -f $Step, $Total, $Title) -ForegroundColor White
+    try {
+        & $Action
+    } catch {
+        Write-Log -Message "Step '$Title' encountered an error and was skipped: $($_.Exception.Message)" -Level "WARN"
     }
+    Write-Host "  └──────────────────────────────────────────────────────────────" -ForegroundColor DarkGray
 }
 
 function Set-DesktopWallpaperNow {
-    param(
-        [string[]]$CandidatePaths = @(
-            "C:\Windows\Web\Wallpaper\Base11\wallpaper.png",
-            "C:\Windows\Web\Wallpaper\Base11\wallpaper.jpg"
-        )
+    $candidates = @(
+        "C:\Windows\Web\Wallpaper\Base11\wallpaper.png",
+        "C:\Windows\Web\Wallpaper\Base11\wallpaper.jpg"
     )
-
-    $WallpaperPath = $CandidatePaths | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
-    if ([string]::IsNullOrWhiteSpace($WallpaperPath)) {
-        Write-InstallLog -Message "[SKIP] Custom wallpaper not found under C:\Windows\Web\Wallpaper\Base11\"
+    $wpPath = $candidates | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+    if ([string]::IsNullOrWhiteSpace($wpPath)) {
+        Write-Log -Message "Custom wallpaper not found under C:\Windows\Web\Wallpaper\Base11\" -Level "SKIP"
         return
     }
 
-    try {
-        if (-not ("Base11Native.Wallpaper" -as [type])) {
-            Add-Type -TypeDefinition @"
+    if (-not ("Base11Native.Wallpaper" -as [type])) {
+        Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;
 namespace Base11Native {
@@ -223,138 +159,365 @@ namespace Base11Native {
     }
 }
 "@ -ErrorAction Stop
-        }
-        $result = [Base11Native.Wallpaper]::SystemParametersInfo(20, 0, $WallpaperPath, 3)
-        if ($result -ne 0) {
-            Write-InstallLog -Message "[OK] Applied wallpaper immediately: $WallpaperPath"
-        } else {
-            Write-InstallLog -Message "[WARN] SystemParametersInfo returned 0 for wallpaper: $WallpaperPath" -Level "WARN"
-        }
-    } catch {
-        Write-InstallLog -Message "[WARN] Failed to apply wallpaper via Win32 API: $($_.Exception.Message)" -Level "WARN"
+    }
+
+    $res = [Base11Native.Wallpaper]::SystemParametersInfo(20, 0, $wpPath, 3)
+    if ($res -ne 0) {
+        Write-Log -Message "Wallpaper applied immediately: $wpPath" -Level "OK"
+    } else {
+        Write-Log -Message "SystemParametersInfo returned 0 for $wpPath" -Level "WARN"
     }
 }
 
 function Set-AdaptivePowerPlan {
-    try {
-        $batteries = @(Get-CimInstance -ClassName Win32_Battery -ErrorAction Stop)
-        if ($batteries.Count -gt 0) {
-            Write-InstallLog -Message "Battery detected (laptop). Keeping Balanced power plan."
-            & powercfg.exe /setactive 381b4222-f694-41f0-9685-ff5bb260df2e | Out-Null
-        } else {
-            Write-InstallLog -Message "No battery detected (desktop/VM). Activating High Performance power plan."
-            & powercfg.exe /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c | Out-Null
-        }
-    } catch {
-        Write-InstallLog -Message "Could not configure power plan: $($_.Exception.Message)" -Level "WARN"
+    $batteries = @(Get-CimInstance -ClassName Win32_Battery -ErrorAction SilentlyContinue)
+    if ($batteries.Count -gt 0) {
+        & powercfg.exe /setactive 381b4222-f694-41f0-9685-ff5bb260df2e 2>&1 | Out-Null
+        Write-Log -Message "Laptop battery detected: keeping Balanced power plan." -Level "OK"
+    } else {
+        & powercfg.exe /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c 2>&1 | Out-Null
+        Write-Log -Message "Desktop/VM detected: activated High Performance power plan." -Level "OK"
     }
 }
 
-function Disable-TelemetryScheduledTasks {
+function Disable-TelemetryTasks {
     param([string[]]$TaskPaths)
 
     if ($null -eq $TaskPaths -or $TaskPaths.Count -eq 0) {
+        Write-Log -Message "No scheduled tasks configured." -Level "SKIP"
         return
     }
 
+    $disabled = 0
+    $skipped = 0
     foreach ($fullPath in $TaskPaths) {
-        if ([string]::IsNullOrWhiteSpace($fullPath)) {
-            continue
-        }
-
+        if ([string]::IsNullOrWhiteSpace($fullPath)) { continue }
         $splitIdx = $fullPath.LastIndexOf("\")
         if ($splitIdx -lt 0) {
-            Write-InstallLog -Message "[SKIP] Invalid scheduled task path: $fullPath" -Level "WARN"
+            $skipped++
             continue
         }
-
         $taskPath = $fullPath.Substring(0, $splitIdx + 1)
         $taskName = $fullPath.Substring($splitIdx + 1)
         try {
             $task = Get-ScheduledTask -TaskPath $taskPath -TaskName $taskName -ErrorAction SilentlyContinue
             if ($null -eq $task) {
-                Write-InstallLog -Message "[SKIP] Scheduled task not found: $fullPath"
+                $skipped++
                 continue
             }
             Disable-ScheduledTask -TaskPath $taskPath -TaskName $taskName -ErrorAction Stop | Out-Null
-            Write-InstallLog -Message "[OK] Disabled scheduled task: $fullPath"
+            $disabled++
         } catch {
-            Write-InstallLog -Message "[WARN] Failed to disable task '$fullPath': $($_.Exception.Message)" -Level "WARN"
+            Write-Log -Message "Could not disable task '$taskName': $($_.Exception.Message)" -Level "WARN"
+        }
+    }
+    Write-Log -Message "Telemetry scheduled tasks: disabled=$disabled, skipped=$skipped" -Level "OK"
+}
+
+function Remove-EdgeBrowserSafe {
+    # Uninstalls ONLY Microsoft Edge Browser. Edge WebView2 Runtime is strictly preserved.
+    $edgeRoot = Join-Path ${env:ProgramFiles(x86)} "Microsoft\Edge\Application"
+    if (-not (Test-Path -LiteralPath $edgeRoot -PathType Container)) {
+        Write-Log -Message "Microsoft Edge browser not installed (WebView2 preserved)." -Level "SKIP"
+        return
+    }
+
+    $setupExes = @(Get-ChildItem -LiteralPath $edgeRoot -Filter "setup.exe" -Recurse -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -like "*\Installer\setup.exe" } |
+        Sort-Object LastWriteTime -Descending)
+
+    if ($setupExes.Count -eq 0) {
+        Write-Log -Message "Edge Installer setup.exe not found; skipping." -Level "SKIP"
+        return
+    }
+
+    $setupExe = $setupExes[0].FullName
+    $proc = Start-Process -FilePath $setupExe -ArgumentList "--uninstall --system-level --verbose-logging --force-uninstall" -Wait -PassThru -ErrorAction Stop
+    Write-Log -Message "Edge browser uninstall finished (exit code $($proc.ExitCode)). WebView2 preserved." -Level "OK"
+
+    foreach ($lnk in @(
+            (Join-Path $env:PUBLIC "Desktop\Microsoft Edge.lnk"),
+            (Join-Path $env:USERPROFILE "Desktop\Microsoft Edge.lnk")
+        )) {
+        if (Test-Path -LiteralPath $lnk) {
+            Remove-Item -LiteralPath $lnk -Force -ErrorAction SilentlyContinue
         }
     }
 }
 
-if (-not (Test-Path -LiteralPath $BaseDir)) {
-    New-Item -ItemType Directory -Path $BaseDir -Force | Out-Null
-}
-
-Write-InstallLog -Message "Starting base11 post-install provisioning."
-
-if (-not (Test-Path -LiteralPath $PackagesFile)) {
-    Write-InstallLog -Message "Packages manifest not found: $PackagesFile" -Level "ERROR"
-    exit 1
-}
-
-try {
-    $manifest = Get-Content -LiteralPath $PackagesFile -Raw -Encoding UTF8 | ConvertFrom-Json
-} catch {
-    Write-InstallLog -Message "Failed to parse packages manifest: $($_.Exception.Message)" -Level "ERROR"
-    exit 1
-}
-
-$packages = @()
-$disableTasks = @()
-if ($manifest -is [System.Array]) {
-    $packages = $manifest
-} else {
-    if ($null -ne $manifest.PSObject.Properties["winget_packages"]) {
-        $packages = @($manifest.winget_packages)
+function Test-InternetFast {
+    foreach ($endpoint in @("winget.azureedge.net", "aka.ms", "www.microsoft.com")) {
+        try {
+            $tcp = [System.Net.Sockets.TcpClient]::new()
+            $async = $tcp.BeginConnect($endpoint, 443, $null, $null)
+            $connected = $async.AsyncWaitHandle.WaitOne(2000, $false) -and $tcp.Connected
+            $tcp.Close()
+            if ($connected) { return $true }
+        } catch {
+            continue
+        }
     }
-    if ($null -ne $manifest.PSObject.Properties["disable_scheduled_tasks"]) {
-        $disableTasks = @($manifest.disable_scheduled_tasks)
-    }
+    return $false
 }
 
-Set-DesktopWallpaperNow
-Set-AdaptivePowerPlan
-Disable-TelemetryScheduledTasks -TaskPaths $disableTasks
-Remove-EdgeBrowser
+function Wait-ForInternetSafe {
+    param(
+        [int]$TimeoutSeconds = 60,
+        [int]$PollSeconds = 5
+    )
 
-if ($packages.Count -eq 0) {
-    Write-InstallLog -Message "No winget packages configured. Exiting cleanly."
-    exit 0
-}
-
-if (-not (Wait-ForInternet -TimeoutSeconds $NetworkWaitSeconds -PollSeconds $NetworkPollIntervalSeconds)) {
-    Write-InstallLog -Message "No active internet connectivity after ${NetworkWaitSeconds}s. Exiting cleanly. Re-run C:\Base11\post-install.ps1 once connected." -Level "WARN"
-    exit 0
-}
-
-$wingetExe = Ensure-WingetAvailable -DownloadUrl $WingetDownloadUrl
-if ([string]::IsNullOrWhiteSpace($wingetExe)) {
-    Write-InstallLog -Message "winget.exe could not be located or installed. Re-run C:\Base11\post-install.ps1 after updating App Installer from Microsoft Store." -Level "ERROR"
-    exit 0
-}
-
-Write-InstallLog -Message "Using winget executable: $wingetExe"
-
-$succeeded = @()
-$failed = @()
-foreach ($packageId in $packages) {
-    if ([string]::IsNullOrWhiteSpace($packageId)) {
-        continue
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    $attempt = 0
+    while ((Get-Date) -lt $deadline) {
+        $attempt++
+        if (Test-InternetFast) {
+            Write-Log -Message "Internet connectivity confirmed (attempt $attempt)." -Level "OK"
+            return $true
+        }
+        $remaining = [int][math]::Max(0, ($deadline - (Get-Date)).TotalSeconds)
+        if ($remaining -le 0) { break }
+        $sleepFor = [math]::Min($PollSeconds, $remaining)
+        Write-Host ("         Waiting for network... ({0}s left)" -f $remaining) -ForegroundColor DarkGray
+        Start-Sleep -Seconds $sleepFor
     }
 
-    if (Install-WingetPackageWithRetry -WingetExe $wingetExe -PackageId $packageId -MaxAttempts 2) {
-        $succeeded += $packageId
+    Write-Log -Message "No internet after ${TimeoutSeconds}s. Skipping winget installs safely." -Level "SKIP"
+    return $false
+}
+
+function Resolve-WingetExe {
+    $cmd = Get-Command "winget.exe" -ErrorAction SilentlyContinue
+    if ($null -ne $cmd) { return $cmd.Source }
+
+    $localApp = Join-Path $env:LOCALAPPDATA "Microsoft\WindowsApps\winget.exe"
+    if (Test-Path -LiteralPath $localApp -PathType Leaf) { return $localApp }
+
+    $found = Get-ChildItem -Path "$env:ProgramFiles\WindowsApps" -Filter "winget.exe" -Recurse -ErrorAction SilentlyContinue |
+        Select-Object -First 1 -ExpandProperty FullName
+    return $found
+}
+
+function Ensure-WingetSafe {
+    param([string]$DownloadUrl)
+
+    $exe = Resolve-WingetExe
+    if (-not [string]::IsNullOrWhiteSpace($exe)) {
+        return $exe
+    }
+
+    Write-Log -Message "Registering Microsoft.DesktopAppInstaller..." -Level "INFO"
+    try {
+        Add-AppxPackage -RegisterByFamilyName -MainPackage "Microsoft.DesktopAppInstaller_8wekyb3d8bbwe" -ErrorAction Stop
+    } catch {
+        Write-Log -Message "RegisterByFamilyName skipped: $($_.Exception.Message)" -Level "WARN"
+    }
+
+    $exe = Resolve-WingetExe
+    if (-not [string]::IsNullOrWhiteSpace($exe)) {
+        return $exe
+    }
+
+    $tempBundle = Join-Path $BaseDir "Microsoft.DesktopAppInstaller.msixbundle"
+    try {
+        Write-Log -Message "Downloading winget bundle from $DownloadUrl..." -Level "INFO"
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        Invoke-WebRequest -Uri $DownloadUrl -OutFile $tempBundle -UseBasicParsing -ErrorAction Stop
+        Add-AppxPackage -Path $tempBundle -ErrorAction Stop
+    } catch {
+        Write-Log -Message "Could not download/install App Installer: $($_.Exception.Message)" -Level "WARN"
+    } finally {
+        if (Test-Path -LiteralPath $tempBundle) {
+            Remove-Item -LiteralPath $tempBundle -Force -ErrorAction SilentlyContinue
+        }
+    }
+
+    return (Resolve-WingetExe)
+}
+
+function Install-PackagesSafe {
+    param(
+        [string]$WingetExe,
+        [string[]]$Packages
+    )
+
+    $idx = 0
+    $total = $Packages.Count
+    foreach ($pkgId in $Packages) {
+        if ([string]::IsNullOrWhiteSpace($pkgId)) { continue }
+        $idx++
+        $pct = [int][math]::Floor(($idx / [double]$total) * 100)
+        $barWidth = 22
+        $filled = [int][math]::Floor(($pct / 100.0) * $barWidth)
+        $bar = ("█" * $filled) + ("░" * ($barWidth - $filled))
+        Write-Host ("         [{0}] {1,3}%  ({2}/{3}) {4}" -f $bar, $pct, $idx, $total, $pkgId) -ForegroundColor Cyan
+
+        $ok = $false
+        for ($attempt = 1; $attempt -le 2; $attempt++) {
+            try {
+                $out = & $WingetExe install --id $pkgId --exact --silent --accept-package-agreements --accept-source-agreements 2>&1
+                $exitCode = $LASTEXITCODE
+                $out | ForEach-Object {
+                    Add-Content -LiteralPath $LogFile -Value "    $_" -Encoding UTF8 -ErrorAction SilentlyContinue
+                }
+                if ($exitCode -eq 0 -or $exitCode -eq -1978335189) {
+                    # -1978335189 = already installed / no applicable update
+                    $ok = $true
+                    break
+                }
+                if ($attempt -eq 1) {
+                    Start-Sleep -Seconds 3
+                }
+            } catch {
+                if ($attempt -eq 1) { Start-Sleep -Seconds 3 }
+            }
+        }
+
+        if ($ok) {
+            Write-Log -Message "$pkgId" -Level "OK"
+        } else {
+            Write-Log -Message "$pkgId (will retry manually via winget install --id $pkgId)" -Level "ERROR"
+            $script:FailedItems.Add($pkgId)
+        }
+    }
+}
+
+function Show-SummaryAndWait {
+    param([switch]$NoPause)
+
+    Write-Host ""
+    Write-Host "  ╔══════════════════════════════════════════════════════════════╗" -ForegroundColor Cyan
+    Write-Host "  ║  PROVISIONING SUMMARY                                        ║" -ForegroundColor Cyan
+    Write-Host "  ╠══════════════════════════════════════════════════════════════╣" -ForegroundColor Cyan
+    Write-Host ("  ║  OK: {0,-4}   SKIP: {1,-4}   WARN: {2,-4}   FAILED: {3,-4}             ║" -f $script:Stats.Ok, $script:Stats.Skip, $script:Stats.Warn, $script:Stats.Failed) -ForegroundColor White
+    Write-Host "  ╚══════════════════════════════════════════════════════════════╝" -ForegroundColor Cyan
+
+    if ($script:FailedItems.Count -gt 0) {
+        Write-Host ""
+        Write-Host ("  Failed packages: " + ($script:FailedItems -join ", ")) -ForegroundColor Red
+        Write-Host "  Inspect log: $LogFile" -ForegroundColor Yellow
+    }
+
+    if ($NoPause) {
+        return
+    }
+
+    Write-Host ""
+    if ($script:Stats.Failed -gt 0 -or $script:Stats.Warn -gt 0) {
+        Write-Host "  Warnings/errors detected. Window will stay open for review." -ForegroundColor Yellow
+        [void](Read-Host "  Press Enter to close")
     } else {
-        $failed += $packageId
+        Write-Host ("  Closing automatically in {0}s (press any key to close now)..." -f $AutoCloseSeconds) -ForegroundColor DarkGray
+        for ($s = $AutoCloseSeconds; $s -gt 0; $s--) {
+            try {
+                if ([Console]::KeyAvailable) {
+                    [void][Console]::ReadKey($true)
+                    break
+                }
+            } catch {
+                break
+            }
+            Start-Sleep -Seconds 1
+        }
     }
 }
 
-Write-InstallLog -Message ("Summary: ok={0}, failed={1}" -f $succeeded.Count, $failed.Count)
-if ($failed.Count -gt 0) {
-    Write-InstallLog -Message ("Failed packages: " + ($failed -join ", ")) -Level "WARN"
+# =====================================================================
+# MAIN EXECUTION (Global fail-safe wrapper - never flashes shut silently)
+# =====================================================================
+try {
+    try {
+        Start-Transcript -Path (Join-Path $BaseDir "transcript.log") -Force | Out-Null
+        $transcriptStarted = $true
+    } catch {
+        # Transcript is optional
+    }
+
+    $modelName = "Base11 26H2"
+    $profileName = "default"
+    $b11Version = "0.6.0"
+    if (Test-Path -LiteralPath $ReleaseFile -PathType Leaf) {
+        try {
+            $rel = Get-Content -LiteralPath $ReleaseFile -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($rel.name) { $modelName = [string]$rel.name }
+            if ($rel.profile) { $profileName = [string]$rel.profile }
+            if ($rel.base11_version) { $b11Version = [string]$rel.base11_version }
+        } catch {
+            # Ignore metadata parse errors
+        }
+    }
+
+    Write-Header -Model $modelName -ProfileName $profileName -Version $b11Version
+    Write-Log -Message "Starting base11 post-install provisioning (v$b11Version, profile=$profileName)." -Level "INFO"
+
+    $packages = @()
+    $disableTasks = @()
+    if (Test-Path -LiteralPath $PackagesFile -PathType Leaf) {
+        try {
+            $manifest = Get-Content -LiteralPath $PackagesFile -Raw -Encoding UTF8 | ConvertFrom-Json
+            if ($manifest -is [System.Array]) {
+                $packages = @($manifest)
+            } else {
+                if ($null -ne $manifest.PSObject.Properties["winget_packages"]) {
+                    $packages = @($manifest.winget_packages)
+                }
+                if ($null -ne $manifest.PSObject.Properties["disable_scheduled_tasks"]) {
+                    $disableTasks = @($manifest.disable_scheduled_tasks)
+                }
+            }
+        } catch {
+            Write-Log -Message "Failed to parse packages.json: $($_.Exception.Message)" -Level "WARN"
+        }
+    } else {
+        Write-Log -Message "Manifest not found: $PackagesFile (continuing system tweaks only)." -Level "WARN"
+    }
+
+    $totalSteps = 6
+
+    Invoke-SafeStep -Step 1 -Total $totalSteps -Title "Apply Desktop Wallpaper" -Action {
+        Set-DesktopWallpaperNow
+    }
+
+    Invoke-SafeStep -Step 2 -Total $totalSteps -Title "Configure Adaptive Power Plan" -Action {
+        Set-AdaptivePowerPlan
+    }
+
+    Invoke-SafeStep -Step 3 -Total $totalSteps -Title "Disable Telemetry Scheduled Tasks" -Action {
+        Disable-TelemetryTasks -TaskPaths $disableTasks
+    }
+
+    Invoke-SafeStep -Step 4 -Total $totalSteps -Title "Remove Microsoft Edge Browser (keep WebView2)" -Action {
+        Remove-EdgeBrowserSafe
+    }
+
+    $hasNet = $false
+    Invoke-SafeStep -Step 5 -Total $totalSteps -Title "Check Internet Connectivity" -Action {
+        $script:hasNet = Wait-ForInternetSafe -TimeoutSeconds $NetworkWaitSeconds -PollSeconds $NetworkPollIntervalSeconds
+    }
+
+    Invoke-SafeStep -Step 6 -Total $totalSteps -Title "Install Configured Winget Packages ($($packages.Count))" -Action {
+        if ($packages.Count -eq 0) {
+            Write-Log -Message "No winget packages configured." -Level "SKIP"
+            return
+        }
+        if (-not $script:hasNet) {
+            Write-Log -Message "Offline mode: re-run C:\Base11\post-install.ps1 once connected." -Level "SKIP"
+            return
+        }
+        $wingetExe = Ensure-WingetSafe -DownloadUrl $WingetDownloadUrl
+        if ([string]::IsNullOrWhiteSpace($wingetExe)) {
+            Write-Log -Message "winget.exe unavailable. Update App Installer from Store and re-run C:\Base11\post-install.ps1." -Level "WARN"
+            return
+        }
+        Write-Log -Message "Using winget: $wingetExe" -Level "INFO"
+        Install-PackagesSafe -WingetExe $wingetExe -Packages $packages
+    }
+} catch {
+    Write-Log -Message "Unexpected fatal error: $($_.Exception.Message)" -Level "ERROR"
+} finally {
+    if ($transcriptStarted) {
+        try { Stop-Transcript | Out-Null } catch {}
+    }
+    Show-SummaryAndWait -NoPause:$SkipPause
 }
 
 exit 0

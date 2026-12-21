@@ -1,10 +1,10 @@
-<#
+﻿<#
 .SYNOPSIS
-    Pure PowerShell interactive TUI for base11 v0.2.0.
+    Pure PowerShell interactive TUI for base11 v0.6.0.
 .DESCRIPTION
     Provides an arrow-key and spacebar console interface with ANSI styling,
-    no external dependencies, and live progress bar rendering driven by
-    [STAGE X/4][YY%] output from build.ps1.
+    Unicode box-drawing chrome, step breadcrumbs, no external dependencies,
+    and live progress bar rendering driven by [STAGE X/4][YY%] output from build.ps1.
 #>
 [CmdletBinding()]
 param(
@@ -14,36 +14,68 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
+try {
+    [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+    $host.UI.RawUI.WindowTitle = "base11 // Windows 11 26H2 Builder"
+} catch {}
+
 # Load shared helpers
 . (Join-Path $PSScriptRoot "src\Check-Environment.ps1")
 . (Join-Path $PSScriptRoot "src\Apply-Tweaks.ps1")
 
-$ESC = [char]27
+$ESC         = [char]27
 $AnsiReset   = "$ESC[0m"
 $AnsiBold    = "$ESC[1m"
 $AnsiDim     = "$ESC[2m"
 $AnsiCyan    = "$ESC[36m"
-$AnsiGreen   = "$ESC[32m"
-$AnsiYellow  = "$ESC[33m"
-$AnsiRed     = "$ESC[31m"
+$AnsiBlue    = "$ESC[94m"
+$AnsiGreen   = "$ESC[92m"
+$AnsiYellow  = "$ESC[93m"
+$AnsiRed     = "$ESC[91m"
+$AnsiWhite   = "$ESC[97m"
 $AnsiInverse = "$ESC[7m"
 
 function Write-Banner {
     param(
         [Parameter(Mandatory = $true)][bool]$IsAdmin,
-        [AllowNull()][string]$OscdimgPath
+        [AllowNull()][string]$OscdimgPath,
+        [int]$ActiveStep = 0
     )
 
     Clear-Host
-    $adminBadge = if ($IsAdmin) { "${AnsiGreen}ADMIN${AnsiReset}" } else { "${AnsiYellow}STANDARD${AnsiReset}" }
-    $adkBadge = if (-not [string]::IsNullOrWhiteSpace($OscdimgPath)) { "${AnsiGreen}READY${AnsiReset}" } else { "${AnsiYellow}MISSING${AnsiReset}" }
+    $adminBadge = if ($IsAdmin) { "${AnsiGreen}● ADMIN${AnsiReset}" } else { "${AnsiYellow}● STANDARD${AnsiReset}" }
+    $adkBadge   = if (-not [string]::IsNullOrWhiteSpace($OscdimgPath)) { "${AnsiGreen}● ADK READY${AnsiReset}" } else { "${AnsiRed}● ADK MISSING${AnsiReset}" }
 
-    Write-Host "${AnsiCyan}${AnsiBold}====================================================================${AnsiReset}"
-    Write-Host "${AnsiCyan}${AnsiBold}  BASE11 // Windows 11 26H2 Builder v0.4.1${AnsiReset}"
-    Write-Host "${AnsiCyan}${AnsiBold}====================================================================${AnsiReset}"
-    Write-Host "  Privileges: $adminBadge    |    Windows ADK (oscdimg): $adkBadge"
-    Write-Host "${AnsiDim}--------------------------------------------------------------------${AnsiReset}"
     Write-Host ""
+    Write-Host "  ${AnsiCyan}${AnsiBold}╔══════════════════════════════════════════════════════════════════════╗${AnsiReset}"
+    Write-Host "  ${AnsiCyan}${AnsiBold}║${AnsiReset}  ${AnsiWhite}${AnsiBold}BASE11${AnsiReset}  ${AnsiDim}//${AnsiReset}  ${AnsiBlue}Windows 11 26H2 Offline Builder${AnsiReset}                 ${AnsiDim}v0.6.0${AnsiReset}  ${AnsiCyan}${AnsiBold}║${AnsiReset}"
+    Write-Host "  ${AnsiCyan}${AnsiBold}╚══════════════════════════════════════════════════════════════════════╝${AnsiReset}"
+    Write-Host "   $adminBadge     $adkBadge"
+    Write-Host ""
+
+    if ($ActiveStep -gt 0) {
+        $steps = @("ISO", "Profile", "Packages", "Options", "Confirm")
+        $crumb = for ($i = 0; $i -lt $steps.Count; $i++) {
+            $num = $i + 1
+            if ($num -eq $ActiveStep) {
+                "${AnsiCyan}${AnsiBold}[$num $($steps[$i])]${AnsiReset}"
+            } elseif ($num -lt $ActiveStep) {
+                "${AnsiGreen}✓ $($steps[$i])${AnsiReset}"
+            } else {
+                "${AnsiDim}$num $($steps[$i])${AnsiReset}"
+            }
+        }
+        Write-Host ("   " + ($crumb -join "  ${AnsiDim}›${AnsiReset}  "))
+        Write-Host "  ${AnsiDim}──────────────────────────────────────────────────────────────────────${AnsiReset}"
+        Write-Host ""
+    }
+}
+
+function Write-KeyHints {
+    param([string]$Text)
+    Write-Host ""
+    Write-Host "  ${AnsiDim}──────────────────────────────────────────────────────────────────────${AnsiReset}"
+    Write-Host "   ${AnsiDim}$Text${AnsiReset}"
 }
 
 function Select-IsoFilePath {
@@ -52,48 +84,58 @@ function Select-IsoFilePath {
         [AllowNull()][string]$OscdimgPath
     )
 
-    Write-Banner -IsAdmin $IsAdmin -OscdimgPath $OscdimgPath
-    Write-Host "${AnsiBold}[1/5] Select Source Windows 11 ISO${AnsiReset}"
-    Write-Host ""
-    Write-Host "  [1] Open file picker dialog (WinForms)"
-    Write-Host "  [2] Type or paste ISO path manually"
-    Write-Host "  [Q] Quit"
-    Write-Host ""
+    $options = @(
+        [pscustomobject]@{ Key = "Dialog"; Label = "Open Windows File Picker"; Desc = "Browse for a .iso file using standard dialog" },
+        [pscustomobject]@{ Key = "Manual"; Label = "Enter Path Manually"; Desc = "Type or paste full path to Windows 11 ISO" },
+        [pscustomobject]@{ Key = "Quit";   Label = "Exit"; Desc = "Quit base11 builder" }
+    )
+    $cursor = 0
 
     while ($true) {
-        Write-Host -NoNewline "  Choose option [1/2/Q]: "
+        Write-Banner -IsAdmin $IsAdmin -OscdimgPath $OscdimgPath -ActiveStep 1
+        Write-Host "  ${AnsiWhite}${AnsiBold}Select Source Windows 11 26H2 ISO${AnsiReset}"
+        Write-Host ""
+
+        for ($i = 0; $i -lt $options.Count; $i++) {
+            $o = $options[$i]
+            if ($i -eq $cursor) {
+                Write-Host ("   ${AnsiInverse} ▸ {0,-26} {1,-36} ${AnsiReset}" -f $o.Label, $o.Desc)
+            } else {
+                Write-Host ("     {0,-26} ${AnsiDim}{1}${AnsiReset}" -f $o.Label, $o.Desc)
+            }
+        }
+
+        Write-KeyHints -Text "↑/↓ Move   •   Enter Select   •   Esc Quit"
         $key = [Console]::ReadKey($true)
-        Write-Host $key.KeyChar
 
-        if ($key.Key -eq [ConsoleKey]::Q) {
-            return $null
-        }
-
-        if ($key.KeyChar -eq "1") {
-            try {
-                Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
-                $dialog = New-Object System.Windows.Forms.OpenFileDialog
-                $dialog.Title = "Select Windows 11 26H2 ISO"
-                $dialog.Filter = "ISO Images (*.iso)|*.iso|All Files (*.*)|*.*"
-                $dialog.Multiselect = $false
-                if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
-                    return $dialog.FileName
+        switch ($key.Key) {
+            ([ConsoleKey]::UpArrow)   { $cursor = if ($cursor -le 0) { $options.Count - 1 } else { $cursor - 1 } }
+            ([ConsoleKey]::DownArrow) { $cursor = if ($cursor -ge ($options.Count - 1)) { 0 } else { $cursor + 1 } }
+            ([ConsoleKey]::Escape)    { return $null }
+            ([ConsoleKey]::Enter) {
+                $choice = $options[$cursor].Key
+                if ($choice -eq "Quit") { return $null }
+                if ($choice -eq "Dialog") {
+                    try {
+                        Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
+                        $dialog = New-Object System.Windows.Forms.OpenFileDialog
+                        $dialog.Title = "Select Windows 11 26H2 ISO"
+                        $dialog.Filter = "ISO Images (*.iso)|*.iso|All Files (*.*)|*.*"
+                        $dialog.Multiselect = $false
+                        if ($dialog.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+                            return $dialog.FileName
+                        }
+                        continue
+                    } catch {
+                        Write-Host ""
+                        Write-Host "   ${AnsiYellow}WinForms dialog unavailable. Falling back to manual input.${AnsiReset}"
+                    }
                 }
-                Write-Host "  ${AnsiYellow}Dialog cancelled. Choose again or enter path manually.${AnsiReset}"
-                continue
-            } catch {
-                Write-Host "  ${AnsiYellow}WinForms unavailable ($($_.Exception.Message)). Switching to manual input.${AnsiReset}"
-                $key = $null
+                Write-Host ""
+                $manualPath = Read-Host "   ISO path (Enter to cancel)"
+                if ([string]::IsNullOrWhiteSpace($manualPath)) { return $null }
+                return $manualPath.Trim('"').Trim("'")
             }
-        }
-
-        if ($null -eq $key -or $key.KeyChar -eq "2") {
-            Write-Host ""
-            $manualPath = Read-Host "  Enter ISO path (or press Enter to cancel)"
-            if ([string]::IsNullOrWhiteSpace($manualPath)) {
-                return $null
-            }
-            return $manualPath.Trim('"').Trim("'")
         }
     }
 }
@@ -119,45 +161,39 @@ function Select-ProfileMenu {
                 Description = $merged.description
                 AppxCount   = $merged.remove_appx.Count
                 TweakCount  = $merged.registry_tweaks.Count
-                FeatureCnt  = $merged.enable_features.Count
+                SvcCount    = $merged.disable_services.Count
                 WingetCnt   = $merged.winget_packages.Count
                 Merged      = $merged
             })
     }
 
-    $selectedIndex = 0
+    $cursor = 0
     while ($true) {
-        Write-Banner -IsAdmin $IsAdmin -OscdimgPath $OscdimgPath
-        Write-Host "${AnsiBold}[2/5] Select Profile${AnsiReset}  ${AnsiDim}(Up/Down to move, Enter to select, Esc to cancel)${AnsiReset}"
+        Write-Banner -IsAdmin $IsAdmin -OscdimgPath $OscdimgPath -ActiveStep 2
+        Write-Host "  ${AnsiWhite}${AnsiBold}Choose Build Profile${AnsiReset}"
         Write-Host ""
 
         for ($i = 0; $i -lt $items.Count; $i++) {
             $item = $items[$i]
-            $summary = "appx=$($item.AppxCount) | features=$($item.FeatureCnt) | tweaks=$($item.TweakCount) | winget=$($item.WingetCnt)"
-            if ($i -eq $selectedIndex) {
-                Write-Host ("  ${AnsiInverse} > {0,-8} {1} ${AnsiReset}" -f $item.Name, $summary)
+            $stats = ("appx:{0}  svc:{1}  tweaks:{2}  apps:{3}" -f $item.AppxCount, $item.SvcCount, $item.TweakCount, $item.WingetCnt)
+            if ($i -eq $cursor) {
+                Write-Host ("   ${AnsiInverse} ▸ {0,-8}  {1,-44} ${AnsiReset}" -f $item.Name.ToUpper(), $stats)
             } else {
-                Write-Host ("    {0,-8} {1}" -f $item.Name, "${AnsiDim}$summary${AnsiReset}")
+                Write-Host ("     {0,-8}  ${AnsiDim}{1}${AnsiReset}" -f $item.Name.ToUpper(), $stats)
             }
             if (-not [string]::IsNullOrWhiteSpace($item.Description)) {
-                Write-Host ("             ${AnsiDim}{0}${AnsiReset}" -f $item.Description)
+                Write-Host ("               ${AnsiDim}{0}${AnsiReset}" -f $item.Description)
             }
+            Write-Host ""
         }
 
+        Write-KeyHints -Text "↑/↓ Move   •   Enter Select   •   Esc Cancel"
         $key = [Console]::ReadKey($true)
         switch ($key.Key) {
-            ([ConsoleKey]::UpArrow) {
-                $selectedIndex = if ($selectedIndex -le 0) { $items.Count - 1 } else { $selectedIndex - 1 }
-            }
-            ([ConsoleKey]::DownArrow) {
-                $selectedIndex = if ($selectedIndex -ge ($items.Count - 1)) { 0 } else { $selectedIndex + 1 }
-            }
-            ([ConsoleKey]::Enter) {
-                return $items[$selectedIndex].Merged
-            }
-            ([ConsoleKey]::Escape) {
-                return $null
-            }
+            ([ConsoleKey]::UpArrow)   { $cursor = if ($cursor -le 0) { $items.Count - 1 } else { $cursor - 1 } }
+            ([ConsoleKey]::DownArrow) { $cursor = if ($cursor -ge ($items.Count - 1)) { 0 } else { $cursor + 1 } }
+            ([ConsoleKey]::Enter)     { return $items[$cursor].Merged }
+            ([ConsoleKey]::Escape)    { return $null }
         }
     }
 }
@@ -171,113 +207,84 @@ function Select-WingetPackages {
 
     $packages = @($MergedProfile.winget_packages)
     if ($packages.Count -eq 0) {
-        return [pscustomobject]@{
-            SelectedPackages = @()
-            Changed          = $false
-        }
+        return [pscustomobject]@{ SelectedPackages = @(); Changed = $false }
     }
 
     $checked = [bool[]]::new($packages.Count)
-    for ($i = 0; $i -lt $packages.Count; $i++) {
-        $checked[$i] = $true
-    }
+    for ($i = 0; $i -lt $packages.Count; $i++) { $checked[$i] = $true }
 
     $cursor = 0
     while ($true) {
-        Write-Banner -IsAdmin $IsAdmin -OscdimgPath $OscdimgPath
-        Write-Host "${AnsiBold}[3/5] Customize Winget Packages (${AnsiCyan}$($MergedProfile.name)${AnsiReset}${AnsiBold})${AnsiReset}"
-        Write-Host "${AnsiDim}  Up/Down: move | Space: toggle | A: select all | N: clear all | Enter: continue | Esc: cancel${AnsiReset}"
+        $selectedCount = @($checked | Where-Object { $_ }).Count
+        Write-Banner -IsAdmin $IsAdmin -OscdimgPath $OscdimgPath -ActiveStep 3
+        Write-Host ("  ${AnsiWhite}${AnsiBold}Customize Winget Packages${AnsiReset}  ${AnsiDim}($selectedCount/$($packages.Count) selected)${AnsiReset}")
         Write-Host ""
 
         for ($i = 0; $i -lt $packages.Count; $i++) {
-            $mark = if ($checked[$i]) { "[x]" } else { "[ ]" }
-            $line = " $mark $($packages[$i])"
+            $mark = if ($checked[$i]) { "${AnsiGreen}[✓]${AnsiReset}" } else { "${AnsiDim}[ ]${AnsiReset}" }
+            $rawMark = if ($checked[$i]) { "[✓]" } else { "[ ]" }
             if ($i -eq $cursor) {
-                Write-Host "  ${AnsiInverse} >$line ${AnsiReset}"
+                Write-Host ("   ${AnsiInverse} ▸ {0} {1,-48} ${AnsiReset}" -f $rawMark, $packages[$i])
             } else {
-                Write-Host "   $line"
+                Write-Host ("     $mark $($packages[$i])")
             }
         }
 
+        Write-KeyHints -Text "↑/↓ Move   •   Space Toggle   •   A All   •   N None   •   Enter Continue   •   Esc Cancel"
         $key = [Console]::ReadKey($true)
         switch ($key.Key) {
-            ([ConsoleKey]::UpArrow) {
-                $cursor = if ($cursor -le 0) { $packages.Count - 1 } else { $cursor - 1 }
-            }
-            ([ConsoleKey]::DownArrow) {
-                $cursor = if ($cursor -ge ($packages.Count - 1)) { 0 } else { $cursor + 1 }
-            }
-            ([ConsoleKey]::Spacebar) {
-                $checked[$cursor] = -not $checked[$cursor]
-            }
-            ([ConsoleKey]::A) {
-                for ($i = 0; $i -lt $checked.Count; $i++) { $checked[$i] = $true }
-            }
-            ([ConsoleKey]::N) {
-                for ($i = 0; $i -lt $checked.Count; $i++) { $checked[$i] = $false }
-            }
+            ([ConsoleKey]::UpArrow)   { $cursor = if ($cursor -le 0) { $packages.Count - 1 } else { $cursor - 1 } }
+            ([ConsoleKey]::DownArrow) { $cursor = if ($cursor -ge ($packages.Count - 1)) { 0 } else { $cursor + 1 } }
+            ([ConsoleKey]::Spacebar)  { $checked[$cursor] = -not $checked[$cursor] }
+            ([ConsoleKey]::A)         { for ($i = 0; $i -lt $checked.Count; $i++) { $checked[$i] = $true } }
+            ([ConsoleKey]::N)         { for ($i = 0; $i -lt $checked.Count; $i++) { $checked[$i] = $false } }
+            ([ConsoleKey]::Escape)    { return $null }
             ([ConsoleKey]::Enter) {
                 $selected = [System.Collections.Generic.List[string]]::new()
                 $changed = $false
                 for ($i = 0; $i -lt $packages.Count; $i++) {
-                    if ($checked[$i]) {
-                        $selected.Add([string]$packages[$i])
-                    } else {
-                        $changed = $true
-                    }
+                    if ($checked[$i]) { $selected.Add([string]$packages[$i]) } else { $changed = $true }
                 }
-                return [pscustomobject]@{
-                    SelectedPackages = $selected.ToArray()
-                    Changed          = $changed
-                }
-            }
-            ([ConsoleKey]::Escape) {
-                return $null
+                return [pscustomobject]@{ SelectedPackages = $selected.ToArray(); Changed = $changed }
             }
         }
     }
 }
 
-function Select-RunMode {
+function Select-BuildOptions {
     param(
         [Parameter(Mandatory = $true)][bool]$IsAdmin,
         [AllowNull()][string]$OscdimgPath
     )
 
-    $modes = @(
-        [pscustomobject]@{ Key = "Build";  Label = "Build ISO";  Description = "Mount, customize offline WIM, and package bootable ISO" },
-        [pscustomobject]@{ Key = "DryRun"; Label = "DryRun";     Description = "Check prerequisites and print execution plan without modifying images" }
+    $modeOptions = @(
+        [pscustomobject]@{ Mode = "Build";  UseEsd = $false; Label = "Build ISO (WIM)";        Desc = "Fastest full build (recommended)" },
+        [pscustomobject]@{ Mode = "Build";  UseEsd = $true;  Label = "Build ISO (ESD)";        Desc = "Smaller ISO via /Compress:recovery (slower)" },
+        [pscustomobject]@{ Mode = "DryRun"; UseEsd = $false; Label = "DryRun (Validate Only)"; Desc = "Check prerequisites & print plan without mounting" }
     )
     $cursor = 0
 
     while ($true) {
-        Write-Banner -IsAdmin $IsAdmin -OscdimgPath $OscdimgPath
-        Write-Host "${AnsiBold}[4/5] Select Execution Mode${AnsiReset}  ${AnsiDim}(Up/Down, Enter to select, Esc to cancel)${AnsiReset}"
+        Write-Banner -IsAdmin $IsAdmin -OscdimgPath $OscdimgPath -ActiveStep 4
+        Write-Host "  ${AnsiWhite}${AnsiBold}Execution Mode & Compression${AnsiReset}"
         Write-Host ""
 
-        for ($i = 0; $i -lt $modes.Count; $i++) {
-            $m = $modes[$i]
+        for ($i = 0; $i -lt $modeOptions.Count; $i++) {
+            $m = $modeOptions[$i]
             if ($i -eq $cursor) {
-                Write-Host ("  ${AnsiInverse} > {0,-10} - {1} ${AnsiReset}" -f $m.Label, $m.Description)
+                Write-Host ("   ${AnsiInverse} ▸ {0,-24} {1,-42} ${AnsiReset}" -f $m.Label, $m.Desc)
             } else {
-                Write-Host ("    {0,-10} - ${AnsiDim}{1}${AnsiReset}" -f $m.Label, $m.Description)
+                Write-Host ("     {0,-24} ${AnsiDim}{1}${AnsiReset}" -f $m.Label, $m.Desc)
             }
         }
 
+        Write-KeyHints -Text "↑/↓ Move   •   Enter Select   •   Esc Cancel"
         $key = [Console]::ReadKey($true)
         switch ($key.Key) {
-            ([ConsoleKey]::UpArrow) {
-                $cursor = if ($cursor -le 0) { $modes.Count - 1 } else { $cursor - 1 }
-            }
-            ([ConsoleKey]::DownArrow) {
-                $cursor = if ($cursor -ge ($modes.Count - 1)) { 0 } else { $cursor + 1 }
-            }
-            ([ConsoleKey]::Enter) {
-                return $modes[$cursor].Key
-            }
-            ([ConsoleKey]::Escape) {
-                return $null
-            }
+            ([ConsoleKey]::UpArrow)   { $cursor = if ($cursor -le 0) { $modeOptions.Count - 1 } else { $cursor - 1 } }
+            ([ConsoleKey]::DownArrow) { $cursor = if ($cursor -ge ($modeOptions.Count - 1)) { 0 } else { $cursor + 1 } }
+            ([ConsoleKey]::Enter)     { return $modeOptions[$cursor] }
+            ([ConsoleKey]::Escape)    { return $null }
         }
     }
 }
@@ -289,132 +296,112 @@ function Render-ProgressBar {
         [Parameter(Mandatory = $true)][string]$Message
     )
 
-    $barWidth = 36
+    $barWidth = 30
     $clamped = [math]::Max(0, [math]::Min(100, $Percent))
     $filled = [int][math]::Floor(($clamped / 100.0) * $barWidth)
     $empty = $barWidth - $filled
-    $bar = ("#" * $filled) + ("-" * $empty)
-    Write-Host ("`r${AnsiCyan}[STAGE {0}/4]{AnsiReset} [{1}{2}{3}] {4,3}% {5}" -f $Stage, $AnsiGreen, $bar, $AnsiReset, $clamped, $Message)
+    $bar = ("${AnsiGreen}" + ("█" * $filled) + "${AnsiDim}" + ("░" * $empty) + "${AnsiReset}")
+    Write-Host ("  ${AnsiCyan}[STAGE {0}/4]{AnsiReset} [{1}] {2,3}%  {3}" -f $Stage, $bar, $clamped, $Message)
 }
 
 function Invoke-Tui {
-    $isAdmin = Test-IsAdministrator
-    $oscdimgPath = Find-OscdimgPath
-    $profilesDir = Join-Path $PSScriptRoot "profiles"
+    $cursorWasVisible = $true
+    try {
+        $cursorWasVisible = [Console]::CursorVisible
+        [Console]::CursorVisible = $false
+    } catch {}
 
-    $isoPath = Select-IsoFilePath -IsAdmin $isAdmin -OscdimgPath $oscdimgPath
-    if ([string]::IsNullOrWhiteSpace($isoPath)) {
-        Write-Host "${AnsiYellow}Cancelled.${AnsiReset}"
-        return 0
-    }
+    try {
+        $isAdmin = Test-IsAdministrator
+        $oscdimgPath = Find-OscdimgPath
+        $profilesDir = Join-Path $PSScriptRoot "profiles"
 
-    $mergedProfile = Select-ProfileMenu -IsAdmin $isAdmin -OscdimgPath $oscdimgPath -ProfilesDir $profilesDir
-    if ($null -eq $mergedProfile) {
-        Write-Host "${AnsiYellow}Cancelled.${AnsiReset}"
-        return 0
-    }
+        $isoPath = Select-IsoFilePath -IsAdmin $isAdmin -OscdimgPath $oscdimgPath
+        if ([string]::IsNullOrWhiteSpace($isoPath)) { return 0 }
 
-    $pkgResult = Select-WingetPackages -IsAdmin $isAdmin -OscdimgPath $oscdimgPath -MergedProfile $mergedProfile
-    if ($null -eq $pkgResult) {
-        Write-Host "${AnsiYellow}Cancelled.${AnsiReset}"
-        return 0
-    }
+        $mergedProfile = Select-ProfileMenu -IsAdmin $isAdmin -OscdimgPath $oscdimgPath -ProfilesDir $profilesDir
+        if ($null -eq $mergedProfile) { return 0 }
 
-    $mode = Select-RunMode -IsAdmin $isAdmin -OscdimgPath $oscdimgPath
-    if ([string]::IsNullOrWhiteSpace($mode)) {
-        Write-Host "${AnsiYellow}Cancelled.${AnsiReset}"
-        return 0
-    }
+        $pkgResult = Select-WingetPackages -IsAdmin $isAdmin -OscdimgPath $oscdimgPath -MergedProfile $mergedProfile
+        if ($null -eq $pkgResult) { return 0 }
 
-    Write-Banner -IsAdmin $isAdmin -OscdimgPath $oscdimgPath
-    Write-Host "${AnsiBold}Optional: ESD Compression${AnsiReset}"
-    Write-Host "${AnsiDim}  Compresses install.wim -> install.esd (/Compress:recovery) to shrink ISO size.${AnsiReset}"
-    Write-Host "${AnsiDim}  Takes several extra minutes. Default is No (faster first build).${AnsiReset}"
-    Write-Host ""
-    Write-Host -NoNewline "  Enable ESD compression? [y/N]: "
-    $esdKey = [Console]::ReadKey($true)
-    Write-Host $esdKey.KeyChar
-    $useEsd = ($esdKey.Key -eq [ConsoleKey]::Y)
+        $opts = Select-BuildOptions -IsAdmin $isAdmin -OscdimgPath $oscdimgPath
+        if ($null -eq $opts) { return 0 }
 
-    $customPackagesPath = ""
-    if ($pkgResult.Changed) {
-        if (-not (Test-Path -LiteralPath $WorkDir)) {
-            New-Item -ItemType Directory -Path $WorkDir -Force | Out-Null
+        $customPackagesPath = ""
+        if ($pkgResult.Changed) {
+            if (-not (Test-Path -LiteralPath $WorkDir)) {
+                New-Item -ItemType Directory -Path $WorkDir -Force | Out-Null
+            }
+            $customPackagesPath = Join-Path $WorkDir "custom_packages.json"
+            [ordered]@{
+                profile         = $mergedProfile.name
+                generated_at    = (Get-Date -Format "o")
+                winget_packages = @($pkgResult.SelectedPackages)
+            } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $customPackagesPath -Encoding UTF8
         }
-        $customPackagesPath = Join-Path $WorkDir "custom_packages.json"
-        $payload = [ordered]@{
-            profile         = $mergedProfile.name
-            generated_at    = (Get-Date -Format "o")
-            winget_packages = @($pkgResult.SelectedPackages)
+
+        $outputPath = Join-Path $PSScriptRoot ("output\Base11_26H2_{0}.iso" -f $mergedProfile.name)
+
+        Write-Banner -IsAdmin $isAdmin -OscdimgPath $oscdimgPath -ActiveStep 5
+        Write-Host "  ${AnsiWhite}${AnsiBold}Confirm Build Configuration${AnsiReset}"
+        Write-Host ""
+        Write-Host "  ┌────────────────────────────────────────────────────────────────────┐" -ForegroundColor DarkGray
+        Write-Host ("  │  Source ISO   : {0,-50} │" -f ([System.IO.Path]::GetFileName($isoPath)))
+        Write-Host ("  │  Profile      : {0,-50} │" -f ("$($mergedProfile.name) ($($mergedProfile.chain -join ' -> '))"))
+        Write-Host ("  │  Mode         : {0,-50} │" -f ("$($opts.Mode) / $(if ($opts.UseEsd) { 'ESD recovery' } else { 'WIM standard' })"))
+        Write-Host ("  │  Winget Apps  : {0,-50} │" -f ("$($pkgResult.SelectedPackages.Count) selected$(if ($pkgResult.Changed) { ' (custom)' } else { ' (profile default)' })"))
+        Write-Host ("  │  Output ISO   : {0,-50} │" -f ([System.IO.Path]::GetFileName($outputPath)))
+        Write-Host "  └────────────────────────────────────────────────────────────────────┘" -ForegroundColor DarkGray
+        Write-Host ""
+        Write-KeyHints -Text "Y Start Build   •   N / Esc Cancel"
+
+        $confirm = [Console]::ReadKey($true)
+        if ($confirm.Key -ne [ConsoleKey]::Y) {
+            return 0
         }
-        $payload | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $customPackagesPath -Encoding UTF8
-    }
 
-    $outputPath = Join-Path $PSScriptRoot ("output\Base11_26H2_{0}.iso" -f $mergedProfile.name)
+        $buildScript = Join-Path $PSScriptRoot "build.ps1"
+        $buildArgs = @{
+            IsoPath    = $isoPath
+            Profile    = $mergedProfile.name
+            WorkDir    = $WorkDir
+            OutputPath = $outputPath
+        }
+        if (-not [string]::IsNullOrWhiteSpace($customPackagesPath)) { $buildArgs.CustomPackagesPath = $customPackagesPath }
+        if ($opts.Mode -eq "DryRun") { $buildArgs.DryRun = $true }
+        if ($opts.UseEsd) { $buildArgs.UseEsd = $true }
 
-    Write-Banner -IsAdmin $isAdmin -OscdimgPath $oscdimgPath
-    Write-Host "${AnsiBold}[5/5] Confirm Configuration${AnsiReset}"
-    Write-Host ""
-    Write-Host "  Source ISO      : $isoPath"
-    Write-Host "  Profile         : $($mergedProfile.name) (chain: $($mergedProfile.chain -join ' -> '))"
-    Write-Host "  Mode            : $mode"
-    Write-Host "  ESD Compression : $(if ($useEsd) { 'Yes (/Compress:recovery)' } else { 'No (install.wim)' })"
-    Write-Host "  Output ISO      : $outputPath"
-    Write-Host "  Winget packages : $($pkgResult.SelectedPackages.Count) selected$(if ($pkgResult.Changed) { ' (custom)' } else { ' (profile default)' })"
-    if ($pkgResult.SelectedPackages.Count -gt 0) {
-        Write-Host "                    ${AnsiDim}$($pkgResult.SelectedPackages -join ', ')${AnsiReset}"
-    }
-    Write-Host ""
-    Write-Host -NoNewline "  Start now? [Y/N]: "
-    $confirm = [Console]::ReadKey($true)
-    Write-Host $confirm.KeyChar
+        Write-Banner -IsAdmin $isAdmin -OscdimgPath $oscdimgPath
+        Write-Host "  ${AnsiWhite}${AnsiBold}Build Progress${AnsiReset}"
+        Write-Host ""
 
-    if ($confirm.Key -ne [ConsoleKey]::Y) {
-        Write-Host "${AnsiYellow}Aborted by user.${AnsiReset}"
-        return 0
-    }
+        $stagePattern = '^\[STAGE (\d+)/4\]\[(\d+)%\]\s*(.*)$'
+        & $buildScript @buildArgs 2>&1 | ForEach-Object {
+            $line = [string]$_
+            if ($line -match $stagePattern) {
+                Render-ProgressBar -Stage ([int]$Matches[1]) -Percent ([int]$Matches[2]) -Message $Matches[3]
+            } elseif ($line -match '^WARNING:') {
+                Write-Host "   ${AnsiYellow}$line${AnsiReset}"
+            } elseif ($line -match '^\[OK\]') {
+                Write-Host "   ${AnsiGreen}$line${AnsiReset}"
+            } else {
+                Write-Host "   ${AnsiDim}$line${AnsiReset}"
+            }
+        }
+        $lastExit = $LASTEXITCODE
 
-    $buildScript = Join-Path $PSScriptRoot "build.ps1"
-    $buildArgs = @{
-        IsoPath    = $isoPath
-        Profile    = $mergedProfile.name
-        WorkDir    = $WorkDir
-        OutputPath = $outputPath
-    }
-    if (-not [string]::IsNullOrWhiteSpace($customPackagesPath)) {
-        $buildArgs.CustomPackagesPath = $customPackagesPath
-    }
-    if ($mode -eq "DryRun") {
-        $buildArgs.DryRun = $true
-    }
-    if ($useEsd) {
-        $buildArgs.UseEsd = $true
-    }
-
-    Write-Host ""
-    Write-Host "${AnsiBold}Executing build.ps1...${AnsiReset}"
-    Write-Host ""
-
-    $stagePattern = '^\[STAGE (\d+)/4\]\[(\d+)%\]\s*(.*)$'
-    $lastExit = 0
-    & $buildScript @buildArgs 2>&1 | ForEach-Object {
-        $line = [string]$_
-        if ($line -match $stagePattern) {
-            Render-ProgressBar -Stage ([int]$Matches[1]) -Percent ([int]$Matches[2]) -Message $Matches[3]
+        Write-Host ""
+        if ($lastExit -eq 0) {
+            Write-Host "  ${AnsiGreen}${AnsiBold}✓ Completed successfully (exit code 0).${AnsiReset}"
         } else {
-            Write-Host "  $line"
+            Write-Host "  ${AnsiRed}${AnsiBold}✕ Failed (exit code $lastExit). Inspect logs/ for details.${AnsiReset}"
         }
-    }
-    $lastExit = $LASTEXITCODE
 
-    Write-Host ""
-    if ($lastExit -eq 0) {
-        Write-Host "${AnsiGreen}${AnsiBold}Completed with exit code 0.${AnsiReset}"
-    } else {
-        Write-Host "${AnsiRed}${AnsiBold}Failed with exit code $lastExit. Inspect logs/ for details.${AnsiReset}"
+        return $lastExit
+    } finally {
+        try { [Console]::CursorVisible = $cursorWasVisible } catch {}
     }
-
-    return $lastExit
 }
 
 $exitCode = Invoke-Tui
