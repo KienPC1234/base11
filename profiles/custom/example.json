@@ -1,7 +1,7 @@
 {
   "name": "custom-example",
   "extends": "dev",
-  "description": "Shareable custom profile template: inherits dev, adds extra tools, removes Docker, and keeps Xbox apps.",
+  "description": "Shareable custom profile template: inherits dev, adds Neovim/Obsidian, removes Docker, and keeps Xbox apps.",
   "branding": {
     "oem_model": "Base11 26H2 - Custom Edition"
   },

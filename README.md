@@ -81,7 +81,8 @@ cd base11
 ```text
 build.ps1          CLI entry point, transcript logging, fail-safe cleanup
 tui.ps1            Pure PowerShell interactive TUI
-profiles/          base.json, dev.json, tech.json
+profiles/          Built-in profiles (base.json, dev.json, tech.json)
+profiles/custom/   User/shared custom JSON profiles (see example.json)
 src/               Check-Environment, Image-Handler, Apply-Tweaks, Build-Iso, Generate-DefaultAssets
 templates/         autounattend.xml (edition-matched key, BypassNRO, manual disk picker), post-install.ps1
 scripts/           Test-VM.ps1, Benchmark-Base11.ps1

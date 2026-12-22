@@ -207,9 +207,9 @@ function Select-ProfileMenu {
         throw "No profile JSON files found in '$ProfilesDir'."
     }
 
+    $customDir = Join-Path $ProfilesDir "custom"
     $items = [System.Collections.Generic.List[pscustomobject]]::new()
     foreach ($file in $profileFiles) {
-        if ($file.Name -ieq "custom.example.json") { continue }
         $name = [System.IO.Path]::GetFileNameWithoutExtension($file.Name)
         $merged = Get-MergedProfile -ProfileName $name -ProfilesDir $ProfilesDir
         $items.Add([pscustomobject]@{
@@ -224,11 +224,14 @@ function Select-ProfileMenu {
                 Merged         = $merged
             })
     }
+    $customFilesCount = if (Test-Path -LiteralPath $customDir -PathType Container) {
+        @(Get-ChildItem -LiteralPath $customDir -Filter "*.json" -File -ErrorAction SilentlyContinue).Count
+    } else { 0 }
     $items.Add([pscustomobject]@{
             IsCustomPicker = $true
             Name           = "CUSTOM..."
             ProfilePath    = ""
-            Description    = "Load a shared/custom profile JSON file from disk (supports extends & exclude lists)"
+            Description    = "Browse profiles\custom\ ($customFilesCount file(s)) or pick any external shared .json profile"
             AppxCount      = 0
             TweakCount     = 0
             SvcCount       = 0
@@ -277,7 +280,7 @@ function Select-ProfileMenu {
                     $dlg = New-Object System.Windows.Forms.OpenFileDialog
                     $dlg.Title = "Select Custom Base11 Profile JSON"
                     $dlg.Filter = "Profile JSON (*.json)|*.json|All Files (*.*)|*.*"
-                    $dlg.InitialDirectory = $ProfilesDir
+                    $dlg.InitialDirectory = if (Test-Path -LiteralPath $customDir -PathType Container) { $customDir } else { $ProfilesDir }
                     if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
                         $customJson = $dlg.FileName
                     }

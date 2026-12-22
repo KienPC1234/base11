@@ -42,9 +42,14 @@ function Get-MergedProfile {
             $profilePath = (Resolve-Path -LiteralPath $CurrentTarget -ErrorAction Stop).Path
             $displayName = [System.IO.Path]::GetFileNameWithoutExtension($profilePath)
         } else {
-            $profilePath = Join-Path $ProfilesDir "$CurrentTarget.json"
-            if (-not (Test-Path -LiteralPath $profilePath -PathType Leaf)) {
-                throw "Profile file not found: $profilePath"
+            $builtInCandidate = Join-Path $ProfilesDir "$CurrentTarget.json"
+            $customCandidate = Join-Path (Join-Path $ProfilesDir "custom") "$CurrentTarget.json"
+            if (Test-Path -LiteralPath $builtInCandidate -PathType Leaf) {
+                $profilePath = $builtInCandidate
+            } elseif (Test-Path -LiteralPath $customCandidate -PathType Leaf) {
+                $profilePath = $customCandidate
+            } else {
+                throw "Profile file not found in '$ProfilesDir' or '$ProfilesDir\custom': $CurrentTarget.json"
             }
         }
 
