@@ -112,21 +112,9 @@ try {
         [void](Set-Base11ConsoleFont -FontSize 16)
     } catch {}
 
-    $gTL = [string][char]0x2554; $gTR = [string][char]0x2557
-    $gBL = [string][char]0x255A; $gBR = [string][char]0x255D
-    $gDH = [string][char]0x2550; $gDV = [string][char]0x2551
-    $innerWidth = 66
-    $bar = $gDH * $innerWidth
-    $titleLeft = "  BASE11  //  Windows 11 26H2 Offline ISO Builder"
-    $titleRight = "v0.8.0  "
-    $titlePad = " " * [math]::Max(1, ($innerWidth - $titleLeft.Length - $titleRight.Length))
     $modeLabel = if ($DryRun) { "DryRun" } elseif ($UseEsd) { "Build (ESD)" } else { "Build (WIM)" }
-
-    Write-Host ""
-    Write-Host "  $gTL$bar$gTR" -ForegroundColor Cyan
-    Write-Host "  $gDV$titleLeft$titlePad$titleRight$gDV" -ForegroundColor Cyan
-    Write-Host "  $gBL$bar$gBR" -ForegroundColor Cyan
-    Write-Host ("   Profile : {0,-12}  Edition : {1,-20}  Mode : {2}" -f $profileSlug, $Edition, $modeLabel) -ForegroundColor White
+    Write-Base11Logo -Version "0.8.0" -Subtitle "Windows 11 26H2 Offline ISO Builder"
+    Write-Host ("   Profile : {0,-14}  Edition : {1,-18}  Mode : {2}" -f $profileSlug, $Edition, $modeLabel) -ForegroundColor White
     Write-Host ("   Source  : {0}" -f $resolvedIsoPath) -ForegroundColor DarkGray
     Write-Host ("   Output  : {0}" -f $OutputPath) -ForegroundColor DarkGray
     Write-Host ("   Log     : {0}" -f $logFile) -ForegroundColor DarkGray

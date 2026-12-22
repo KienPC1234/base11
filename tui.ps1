@@ -87,20 +87,24 @@ function Write-Banner {
     )
 
     try { Clear-Host } catch {}
-    $adminBadge = if ($IsAdmin) { "${AnsiGreen}$G_DOT ADMIN${AnsiReset}" } else { "${AnsiYellow}$G_DOT STANDARD${AnsiReset}" }
-    $adkBadge   = if (-not [string]::IsNullOrWhiteSpace($OscdimgPath)) { "${AnsiGreen}$G_DOT ADK READY${AnsiReset}" } else { "${AnsiRed}$G_DOT ADK MISSING${AnsiReset}" }
-    $innerW = 70
-    $dBar = $G_DH * $innerW
-    $sBar = $G_SH * $innerW
-    $tLeftPlain  = "  BASE11  //  Windows 11 26H2 Offline Builder"
-    $tRightPlain = "v0.8.0  "
-    $tPad = " " * [math]::Max(1, ($innerW - $tLeftPlain.Length - $tRightPlain.Length))
+    $adminBadge = if ($IsAdmin) { "${AnsiGreen}[$G_DOT ADMIN]${AnsiReset}" } else { "${AnsiYellow}[$G_DOT STANDARD]${AnsiReset}" }
+    $adkBadge   = if (-not [string]::IsNullOrWhiteSpace($OscdimgPath)) { "${AnsiGreen}[$G_DOT ADK READY]${AnsiReset}" } else { "${AnsiRed}[$G_DOT ADK MISSING]${AnsiReset}" }
 
-    Write-Host ""
-    Write-Host "  ${AnsiCyan}${AnsiBold}$G_TL$dBar$G_TR${AnsiReset}"
-    Write-Host "  ${AnsiCyan}${AnsiBold}$G_DV${AnsiReset}  ${AnsiWhite}${AnsiBold}BASE11${AnsiReset}  ${AnsiDim}//${AnsiReset}  ${AnsiBlue}Windows 11 26H2 Offline Builder${AnsiReset}$tPad${AnsiDim}v0.8.0${AnsiReset}  ${AnsiCyan}${AnsiBold}$G_DV${AnsiReset}"
-    Write-Host "  ${AnsiCyan}${AnsiBold}$G_BL$dBar$G_BR${AnsiReset}"
-    Write-Host "   $adminBadge     $adkBadge"
+    $instDir = Join-Path $PSScriptRoot "installers"
+    $cachedOffline = if (Test-Path -LiteralPath $instDir -PathType Container) {
+        @(Get-ChildItem -LiteralPath $instDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in @(".exe", ".msi", ".msixbundle", ".msix") }).Count
+    } else { 0 }
+    $offlineBadge = if ($cachedOffline -gt 0) {
+        "${AnsiCyan}[$G_DOT $cachedOffline OFFLINE APPS]${AnsiReset}"
+    } else {
+        "${AnsiDim}[$G_DOT 0 OFFLINE APPS]${AnsiReset}"
+    }
+
+    $innerW = 70
+    $sBar = $G_SH * $innerW
+
+    Write-Base11Logo -Version "0.8.0" -Subtitle "Windows 11 26H2 Interactive TUI  //  KienPC1234/base11"
+    Write-Host "   $adminBadge   $adkBadge   $offlineBadge"
     Write-Host ""
 
     if ($ActiveStep -gt 0) {
@@ -119,6 +123,23 @@ function Write-Banner {
         Write-Host "  ${AnsiDim}$sBar${AnsiReset}"
         Write-Host ""
     }
+}
+
+function Write-SectionHeader {
+    param(
+        [Parameter(Mandatory = $true)][string]$Title,
+        [string]$RightNote = ""
+    )
+    $innerW = 68
+    $label = " $Title "
+    $note = if ([string]::IsNullOrWhiteSpace($RightNote)) { "" } else { " $RightNote " }
+    $fill = [math]::Max(2, $innerW - $label.Length - $note.Length)
+    Write-Host ("  ${AnsiCyan}$G_STL$G_SH${AnsiReset}${AnsiWhite}${AnsiBold}$label${AnsiReset}${AnsiDim}" + ($G_SH * $fill) + "$note${AnsiReset}${AnsiCyan}$G_STR${AnsiReset}")
+}
+
+function Write-SectionFooter {
+    $innerW = 68
+    Write-Host ("  ${AnsiDim}$G_SBL" + ($G_SH * $innerW) + "$G_SBR${AnsiReset}")
 }
 
 function Write-KeyHints {
@@ -143,7 +164,7 @@ function Select-IsoFilePath {
 
     while ($true) {
         Write-Banner -IsAdmin $IsAdmin -OscdimgPath $OscdimgPath -ActiveStep 1
-        Write-Host "  ${AnsiWhite}${AnsiBold}Select Source Windows 11 26H2 ISO${AnsiReset}"
+        Write-SectionHeader -Title "Select Source Windows 11 26H2 ISO" -RightNote "Step 1/5"
         Write-Host ""
 
         for ($i = 0; $i -lt $options.Count; $i++) {
@@ -154,8 +175,10 @@ function Select-IsoFilePath {
                 Write-Host ("     {0,-26} ${AnsiDim}{1}${AnsiReset}" -f $o.Label, $o.Desc)
             }
         }
+        Write-Host ""
+        Write-SectionFooter
 
-        Write-KeyHints -Text "$G_UP/$G_DN Move   $G_BULL   Enter Select   $G_BULL   Esc Quit"
+        Write-KeyHints -Text "[$G_UP/$G_DN] Move   $G_BULL   [Enter] Select   $G_BULL   [Esc] Quit"
         $key = [Console]::ReadKey($true)
 
         switch ($key.Key) {
@@ -242,7 +265,7 @@ function Select-ProfileMenu {
     $cursor = 0
     while ($true) {
         Write-Banner -IsAdmin $IsAdmin -OscdimgPath $OscdimgPath -ActiveStep 2
-        Write-Host "  ${AnsiWhite}${AnsiBold}Choose Build Profile${AnsiReset}"
+        Write-SectionHeader -Title "Choose Build Profile" -RightNote "Step 2/5"
         Write-Host ""
 
         for ($i = 0; $i -lt $items.Count; $i++) {
@@ -262,8 +285,9 @@ function Select-ProfileMenu {
             }
             Write-Host ""
         }
+        Write-SectionFooter
 
-        Write-KeyHints -Text "$G_UP/$G_DN Move   $G_BULL   Enter Select   $G_BULL   Esc Cancel"
+        Write-KeyHints -Text "[$G_UP/$G_DN] Move   $G_BULL   [Enter] Select   $G_BULL   [Esc] Cancel"
         $key = [Console]::ReadKey($true)
         switch ($key.Key) {
             ([ConsoleKey]::UpArrow)   { $cursor = if ($cursor -le 0) { $items.Count - 1 } else { $cursor - 1 } }
@@ -320,7 +344,7 @@ function Select-WingetPackages {
     while ($true) {
         $selectedCount = @($checked | Where-Object { $_ }).Count
         Write-Banner -IsAdmin $IsAdmin -OscdimgPath $OscdimgPath -ActiveStep 3
-        Write-Host ("  ${AnsiWhite}${AnsiBold}Customize Winget Packages${AnsiReset}  ${AnsiDim}($selectedCount/$($packages.Count) selected)${AnsiReset}")
+        Write-SectionHeader -Title "Customize Winget Packages" -RightNote "$selectedCount/$($packages.Count) selected"
         Write-Host ""
 
         for ($i = 0; $i -lt $packages.Count; $i++) {
@@ -332,8 +356,10 @@ function Select-WingetPackages {
                 Write-Host ("     $mark $($packages[$i])")
             }
         }
+        Write-Host ""
+        Write-SectionFooter
 
-        Write-KeyHints -Text "$G_UP/$G_DN Move   $G_BULL   Space Toggle   $G_BULL   A All   $G_BULL   N None   $G_BULL   Enter Continue   $G_BULL   Esc Cancel"
+        Write-KeyHints -Text "[$G_UP/$G_DN] Move  [Space] Toggle  [A] All  [N] None  [Enter] Next  [Esc] Cancel"
         $key = [Console]::ReadKey($true)
         switch ($key.Key) {
             ([ConsoleKey]::UpArrow)   { $cursor = if ($cursor -le 0) { $packages.Count - 1 } else { $cursor - 1 } }
@@ -370,7 +396,7 @@ function Select-BuildOptions {
 
     while ($true) {
         Write-Banner -IsAdmin $IsAdmin -OscdimgPath $OscdimgPath -ActiveStep 4
-        Write-Host "  ${AnsiWhite}${AnsiBold}Execution Mode & Compression${AnsiReset}"
+        Write-SectionHeader -Title "Execution Mode & Compression" -RightNote "Step 4/5"
         Write-Host ""
 
         for ($i = 0; $i -lt $modeOptions.Count; $i++) {
@@ -381,8 +407,10 @@ function Select-BuildOptions {
                 Write-Host ("     {0,-32} ${AnsiDim}{1}${AnsiReset}" -f $m.Label, $m.Desc)
             }
         }
+        Write-Host ""
+        Write-SectionFooter
 
-        Write-KeyHints -Text "$G_UP/$G_DN Move   $G_BULL   Enter Select   $G_BULL   Esc Cancel"
+        Write-KeyHints -Text "[$G_UP/$G_DN] Move   $G_BULL   [Enter] Select   $G_BULL   [Esc] Cancel"
         $key = [Console]::ReadKey($true)
         switch ($key.Key) {
             ([ConsoleKey]::UpArrow)   { $cursor = if ($cursor -le 0) { $modeOptions.Count - 1 } else { $cursor - 1 } }

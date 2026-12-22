@@ -124,6 +124,72 @@ namespace Base11Native {
     }
 }
 
+function Write-Base11Logo {
+    [CmdletBinding()]
+    param(
+        [string]$Version = "0.8.0",
+        [string]$Subtitle = "Windows 11 26H2 Offline Builder",
+        [switch]$Compact
+    )
+
+    $esc = [char]27
+    $rst = "$esc[0m"
+    $dim = "$esc[2m"
+    $gFull  = [string][char]0x2588
+    $gShade = [string][char]0x2591
+    $gTL    = [string][char]0x2554; $gTR = [string][char]0x2557
+    $gBL    = [string][char]0x255A; $gBR = [string][char]0x255D
+    $gDH    = [string][char]0x2550; $gDV = [string][char]0x2551
+
+    # Pure-ASCII template (# = full block 0x2588, . = light shade 0x2591)
+    $rawArt = @(
+        " ###########    #########    #########  ##########    ####  #### ",
+        "..###.....###  ###.....###  ###.....###..###.....#   ..### ..### ",
+        " .###    .### .###    .### .###    ...  .###  # .     .###  .### ",
+        " .##########  .########### ..#########  .######       .###  .### ",
+        " .###.....### .###.....###  ........### .###..#       .###  .### ",
+        " .###    .### .###    .###  ###    .### .### .   #    .###  .### ",
+        " ###########  #####   #####..#########  ##########    ##### #####",
+        "...........  .....   .....  .........  ..........    ..... ..... "
+    )
+
+    # Cyan -> Sky -> Cobalt -> Indigo gradient (ANSI 24-bit foreground)
+    $fgColors = @(
+        "$esc[38;2;56;189;248m",
+        "$esc[38;2;59;177;246m",
+        "$esc[38;2;72;165;248m",
+        "$esc[38;2;96;165;250m",
+        "$esc[38;2;109;148;250m",
+        "$esc[38;2;122;134;248m",
+        "$esc[38;2;129;140;248m",
+        "$esc[38;2;71;85;105m"
+    )
+    $shadeCol = "$esc[38;2;51;65;85m"
+    $borderCol = "$esc[38;2;56;189;248m"
+
+    $innerW = 70
+    $bar = $gDH * $innerW
+
+    Write-Host ""
+    Write-Host "  ${borderCol}$gTL$bar$gTR${rst}"
+    if (-not $Compact) {
+        Write-Host ("  ${borderCol}$gDV${rst}" + (" " * $innerW) + "${borderCol}$gDV${rst}")
+        for ($i = 0; $i -lt $rawArt.Count; $i++) {
+            $raw = $rawArt[$i]
+            $padRight = [math]::Max(0, $innerW - 2 - $raw.Length)
+            $col = $fgColors[$i]
+            $rendered = ($raw -replace '#', ($col + $gFull)) -replace '\.', ($shadeCol + $gShade)
+            Write-Host ("  ${borderCol}$gDV${rst}  " + $rendered + $rst + (" " * $padRight) + "${borderCol}$gDV${rst}")
+        }
+        Write-Host ("  ${borderCol}$gDV${rst}" + (" " * $innerW) + "${borderCol}$gDV${rst}")
+    }
+    $subLeft = "  $Subtitle"
+    $subRight = "v$Version  "
+    $subPad = " " * [math]::Max(1, ($innerW - $subLeft.Length - $subRight.Length))
+    Write-Host ("  ${borderCol}$gDV${rst}${esc}[97m${subLeft}${rst}${subPad}${dim}${subRight}${rst}${borderCol}$gDV${rst}")
+    Write-Host "  ${borderCol}$gBL$bar$gBR${rst}"
+}
+
 function Write-BuildProgress {
     [CmdletBinding()]
     param(
