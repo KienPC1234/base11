@@ -57,14 +57,15 @@ cd base11
 | Parameter | Default | Description |
 | --- | --- | --- |
 | `-IsoPath` | `""` | Source Windows 11 ISO. If omitted, launches `tui.ps1` |
-| `-Profile` | `dev` | `base`, `dev`, or `tech` |
+| `-Profile` | `dev` | Built-in profile name (`base`, `dev`, `tech`) or any custom `profiles\<name>.json` |
+| `-ProfilePath` | `""` | Path to any external shareable profile `.json` (supports `extends`, `exclude_winget_packages`, `exclude_appx`) |
 | `-Edition` | `Windows 11 Pro` | Target edition inside `install.wim` / `install.esd` |
 | `-WorkDir` | `.\work` | Temporary extraction and mount directory |
 | `-OutputPath` | `.\output\Base11_26H2_<Profile>.iso` | Output ISO path (`.sha256` written alongside) |
 | `-CustomPackagesPath` | `""` | Custom JSON manifest overriding `winget_packages` |
 | `-DriversPath` | `.\drivers` | Contains `boot\` (WinPE + OS) and `install\` (OS only) `.inf` drivers |
 | `-InstallersPath` | `.\installers` | Folder for offline `.exe`/`.msi` installers staged into the ISO |
-| `-BundleOfflineApps` | `$false` | Download official Firefox, 7-Zip, and VC++ Redist into `installers\` and bundle offline |
+| `-BundleOfflineApps` | `$false` | Download official Firefox, 7-Zip, VC++ Redist, PowerShell 7, and Windows Terminal into `installers\` with SHA-256 verification |
 | `-UseEsd` | `$false` | Compress `install.wim` to `install.esd` (`/Compress:recovery`) |
 | `-DryRun` | `$false` | Validate prerequisites and print plan without modifying images |
 

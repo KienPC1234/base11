@@ -9,10 +9,11 @@
 [CmdletBinding()]
 param(
     [string]$IsoPath = "",
-    [ValidateSet("base", "dev", "tech")][string]$Profile = "dev",
+    [string]$Profile = "dev",
+    [string]$ProfilePath = "",
     [string]$Edition = "Windows 11 Pro",
     [string]$WorkDir = "$PSScriptRoot\work",
-    [string]$OutputPath = "$PSScriptRoot\output\Base11_26H2_$Profile.iso",
+    [string]$OutputPath = "",
     [string]$CustomPackagesPath = "",
     [string]$DriversPath = (Join-Path $PSScriptRoot "drivers"),
     [string]$InstallersPath = (Join-Path $PSScriptRoot "installers"),
@@ -66,10 +67,21 @@ if (-not [string]::IsNullOrWhiteSpace($CustomPackagesPath) -and (Test-Path -Lite
     $resolvedCustomPackagesPath = (Resolve-Path -LiteralPath $CustomPackagesPath).Path
 }
 
+$profileTarget = if (-not [string]::IsNullOrWhiteSpace($ProfilePath)) { $ProfilePath } else { $Profile }
+$profileSlug = if (-not [string]::IsNullOrWhiteSpace($ProfilePath)) {
+    [System.IO.Path]::GetFileNameWithoutExtension($ProfilePath)
+} else {
+    $Profile
+}
+if ([string]::IsNullOrWhiteSpace($OutputPath)) {
+    $OutputPath = Join-Path $PSScriptRoot ("output\Base11_26H2_{0}.iso" -f $profileSlug)
+}
+
 $context = @{
     RepoRoot           = $PSScriptRoot
     IsoPath            = $resolvedIsoPath
-    Profile            = $Profile
+    Profile            = $profileSlug
+    ProfileTarget      = $profileTarget
     Edition            = $Edition
     WorkDir            = $WorkDir
     ExtractDir         = (Join-Path $WorkDir "iso_extract")
@@ -106,7 +118,7 @@ try {
     $innerWidth = 66
     $bar = $gDH * $innerWidth
     $titleLeft = "  BASE11  //  Windows 11 26H2 Offline ISO Builder"
-    $titleRight = "v0.7.0  "
+    $titleRight = "v0.8.0  "
     $titlePad = " " * [math]::Max(1, ($innerWidth - $titleLeft.Length - $titleRight.Length))
     $modeLabel = if ($DryRun) { "DryRun" } elseif ($UseEsd) { "Build (ESD)" } else { "Build (WIM)" }
 
@@ -114,10 +126,13 @@ try {
     Write-Host "  $gTL$bar$gTR" -ForegroundColor Cyan
     Write-Host "  $gDV$titleLeft$titlePad$titleRight$gDV" -ForegroundColor Cyan
     Write-Host "  $gBL$bar$gBR" -ForegroundColor Cyan
-    Write-Host ("   Profile : {0,-12}  Edition : {1,-20}  Mode : {2}" -f $Profile, $Edition, $modeLabel) -ForegroundColor White
+    Write-Host ("   Profile : {0,-12}  Edition : {1,-20}  Mode : {2}" -f $profileSlug, $Edition, $modeLabel) -ForegroundColor White
     Write-Host ("   Source  : {0}" -f $resolvedIsoPath) -ForegroundColor DarkGray
     Write-Host ("   Output  : {0}" -f $OutputPath) -ForegroundColor DarkGray
     Write-Host ("   Log     : {0}" -f $logFile) -ForegroundColor DarkGray
+    if (-not [string]::IsNullOrWhiteSpace($ProfilePath)) {
+        Write-Host ("   Custom  : {0}" -f $ProfilePath) -ForegroundColor DarkGray
+    }
     if ($BundleOfflineApps) {
         Write-Host ("   Offline : Enabled (bundling vendor installers from {0})" -f $InstallersPath) -ForegroundColor DarkGray
     }
@@ -127,7 +142,7 @@ try {
     Write-Host ""
 
     # Step 1: Environment check (Stage 1: 0% -> 15%)
-    Write-BuildProgress -Stage 1 -Percent 0 -Message "Starting base11 v0.7.0 build pipeline..."
+    Write-BuildProgress -Stage 1 -Percent 0 -Message "Starting base11 v0.8.0 build pipeline..."
     $envResult = $null
     Test-BuildEnvironment -Context $context -AllowMissingPrerequisites:$DryRun | ForEach-Object {
         if ($_ -is [pscustomobject] -and $null -ne $_.PSObject.Properties["Passed"]) {
@@ -137,9 +152,9 @@ try {
         }
     }
 
-    # Step 2: Load and merge profile JSON
+    # Step 2: Load and merge profile JSON (supports built-in name or external -ProfilePath)
     $profilesDir = Join-Path $PSScriptRoot "profiles"
-    $mergedProfile = Get-MergedProfile -ProfileName $Profile -ProfilesDir $profilesDir
+    $mergedProfile = Get-MergedProfile -ProfileName $profileTarget -ProfilesDir $profilesDir
 
     $effectivePackages = @($mergedProfile.winget_packages)
     if (-not [string]::IsNullOrWhiteSpace($resolvedCustomPackagesPath)) {
@@ -201,7 +216,7 @@ try {
             }
         }
         $cachedInstallers = if (Test-Path -LiteralPath $InstallersPath -PathType Container) {
-            @(Get-ChildItem -LiteralPath $InstallersPath -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in @(".exe", ".msi") }).Count
+            @(Get-ChildItem -LiteralPath $InstallersPath -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in @(".exe", ".msi", ".msixbundle", ".msix") }).Count
         } else { 0 }
         Write-Output "Offline installers  : bundle=$([bool]$BundleOfflineApps), configured=$($mergedProfile.offline_installers.Count), cached=$cachedInstallers"
         Write-Output "Winget packages     : $($effectivePackages.Count)"

@@ -34,24 +34,34 @@ function Get-MergedProfile {
     $loadChain = [System.Collections.Generic.List[string]]::new()
     $orderedProfiles = [System.Collections.Generic.List[object]]::new()
     $collectProfiles = {
-        param([string]$CurrentName)
+        param([string]$CurrentTarget)
 
-        if (-not $visited.Add($CurrentName)) {
-            throw "Circular profile inheritance detected involving '$CurrentName'."
+        $profilePath = $null
+        $displayName = $CurrentTarget
+        if (($CurrentTarget -like "*.json") -or (Test-Path -LiteralPath $CurrentTarget -PathType Leaf)) {
+            $profilePath = (Resolve-Path -LiteralPath $CurrentTarget -ErrorAction Stop).Path
+            $displayName = [System.IO.Path]::GetFileNameWithoutExtension($profilePath)
+        } else {
+            $profilePath = Join-Path $ProfilesDir "$CurrentTarget.json"
+            if (-not (Test-Path -LiteralPath $profilePath -PathType Leaf)) {
+                throw "Profile file not found: $profilePath"
+            }
         }
 
-        $profilePath = Join-Path $ProfilesDir "$CurrentName.json"
-        if (-not (Test-Path -LiteralPath $profilePath -PathType Leaf)) {
-            throw "Profile file not found: $profilePath"
+        if (-not $visited.Add($profilePath)) {
+            throw "Circular profile inheritance detected involving '$displayName'."
         }
 
         $data = Get-Content -LiteralPath $profilePath -Raw -Encoding UTF8 | ConvertFrom-Json
+        if ($null -ne $data.PSObject.Properties["name"] -and -not [string]::IsNullOrWhiteSpace([string]$data.name)) {
+            $displayName = [string]$data.name
+        }
         $extendsProp = $data.PSObject.Properties["extends"]
         if ($null -ne $extendsProp -and -not [string]::IsNullOrWhiteSpace([string]$extendsProp.Value)) {
             & $collectProfiles ([string]$extendsProp.Value)
         }
 
-        $loadChain.Add($CurrentName)
+        $loadChain.Add($displayName)
         $orderedProfiles.Add($data)
     }
 
@@ -88,6 +98,15 @@ function Get-MergedProfile {
         if ($null -ne $p.PSObject.Properties["remove_appx"]) {
             Add-UniqueValues -TargetList $removeAppx -SeenSet $seenAppx -Values @($p.remove_appx)
         }
+        if ($null -ne $p.PSObject.Properties["exclude_appx"]) {
+            foreach ($ex in @($p.exclude_appx)) {
+                if ([string]::IsNullOrWhiteSpace([string]$ex)) { continue }
+                for ($ri = $removeAppx.Count - 1; $ri -ge 0; $ri--) {
+                    if ($removeAppx[$ri] -ieq [string]$ex) { $removeAppx.RemoveAt($ri) }
+                }
+                [void]$seenAppx.Remove([string]$ex)
+            }
+        }
         if ($null -ne $p.PSObject.Properties["enable_features"]) {
             Add-UniqueValues -TargetList $enableFeatures -SeenSet $seenFeatures -Values @($p.enable_features)
         }
@@ -102,6 +121,15 @@ function Get-MergedProfile {
         }
         if ($null -ne $p.PSObject.Properties["winget_packages"]) {
             Add-UniqueValues -TargetList $wingetPackages -SeenSet $seenPackages -Values @($p.winget_packages)
+        }
+        if ($null -ne $p.PSObject.Properties["exclude_winget_packages"]) {
+            foreach ($exPkg in @($p.exclude_winget_packages)) {
+                if ([string]::IsNullOrWhiteSpace([string]$exPkg)) { continue }
+                for ($wi = $wingetPackages.Count - 1; $wi -ge 0; $wi--) {
+                    if ($wingetPackages[$wi] -ieq [string]$exPkg) { $wingetPackages.RemoveAt($wi) }
+                }
+                [void]$seenPackages.Remove([string]$exPkg)
+            }
         }
         if ($null -ne $p.PSObject.Properties["offline_installers"]) {
             foreach ($inst in @($p.offline_installers)) {
@@ -158,8 +186,10 @@ function Get-MergedProfile {
         $description = [string]$lastProfile.description
     }
 
+    $resolvedName = if ($loadChain.Count -gt 0) { $loadChain[$loadChain.Count - 1] } else { $ProfileName }
+
     return [pscustomobject]@{
-        name                    = $ProfileName
+        name                    = $resolvedName
         description             = $description
         chain                   = $loadChain.ToArray()
         branding                = [pscustomobject]$brandingMerged

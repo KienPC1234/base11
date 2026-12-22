@@ -93,12 +93,12 @@ function Write-Banner {
     $dBar = $G_DH * $innerW
     $sBar = $G_SH * $innerW
     $tLeftPlain  = "  BASE11  //  Windows 11 26H2 Offline Builder"
-    $tRightPlain = "v0.7.0  "
+    $tRightPlain = "v0.8.0  "
     $tPad = " " * [math]::Max(1, ($innerW - $tLeftPlain.Length - $tRightPlain.Length))
 
     Write-Host ""
     Write-Host "  ${AnsiCyan}${AnsiBold}$G_TL$dBar$G_TR${AnsiReset}"
-    Write-Host "  ${AnsiCyan}${AnsiBold}$G_DV${AnsiReset}  ${AnsiWhite}${AnsiBold}BASE11${AnsiReset}  ${AnsiDim}//${AnsiReset}  ${AnsiBlue}Windows 11 26H2 Offline Builder${AnsiReset}$tPad${AnsiDim}v0.7.0${AnsiReset}  ${AnsiCyan}${AnsiBold}$G_DV${AnsiReset}"
+    Write-Host "  ${AnsiCyan}${AnsiBold}$G_DV${AnsiReset}  ${AnsiWhite}${AnsiBold}BASE11${AnsiReset}  ${AnsiDim}//${AnsiReset}  ${AnsiBlue}Windows 11 26H2 Offline Builder${AnsiReset}$tPad${AnsiDim}v0.8.0${AnsiReset}  ${AnsiCyan}${AnsiBold}$G_DV${AnsiReset}"
     Write-Host "  ${AnsiCyan}${AnsiBold}$G_BL$dBar$G_BR${AnsiReset}"
     Write-Host "   $adminBadge     $adkBadge"
     Write-Host ""
@@ -209,18 +209,32 @@ function Select-ProfileMenu {
 
     $items = [System.Collections.Generic.List[pscustomobject]]::new()
     foreach ($file in $profileFiles) {
+        if ($file.Name -ieq "custom.example.json") { continue }
         $name = [System.IO.Path]::GetFileNameWithoutExtension($file.Name)
         $merged = Get-MergedProfile -ProfileName $name -ProfilesDir $ProfilesDir
         $items.Add([pscustomobject]@{
-                Name        = $name
-                Description = $merged.description
-                AppxCount   = $merged.remove_appx.Count
-                TweakCount  = $merged.registry_tweaks.Count
-                SvcCount    = $merged.disable_services.Count
-                WingetCnt   = $merged.winget_packages.Count
-                Merged      = $merged
+                IsCustomPicker = $false
+                Name           = $name
+                ProfilePath    = ""
+                Description    = $merged.description
+                AppxCount      = $merged.remove_appx.Count
+                TweakCount     = $merged.registry_tweaks.Count
+                SvcCount       = $merged.disable_services.Count
+                WingetCnt      = $merged.winget_packages.Count
+                Merged         = $merged
             })
     }
+    $items.Add([pscustomobject]@{
+            IsCustomPicker = $true
+            Name           = "CUSTOM..."
+            ProfilePath    = ""
+            Description    = "Load a shared/custom profile JSON file from disk (supports extends & exclude lists)"
+            AppxCount      = 0
+            TweakCount     = 0
+            SvcCount       = 0
+            WingetCnt      = 0
+            Merged         = $null
+        })
 
     $cursor = 0
     while ($true) {
@@ -230,14 +244,18 @@ function Select-ProfileMenu {
 
         for ($i = 0; $i -lt $items.Count; $i++) {
             $item = $items[$i]
-            $stats = ("appx:{0}  svc:{1}  tweaks:{2}  apps:{3}" -f $item.AppxCount, $item.SvcCount, $item.TweakCount, $item.WingetCnt)
-            if ($i -eq $cursor) {
-                Write-Host ("   ${AnsiInverse} $G_PTR {0,-8}  {1,-44} ${AnsiReset}" -f $item.Name.ToUpper(), $stats)
+            $stats = if ($item.IsCustomPicker) {
+                "import external .json profile"
             } else {
-                Write-Host ("     {0,-8}  ${AnsiDim}{1}${AnsiReset}" -f $item.Name.ToUpper(), $stats)
+                ("appx:{0}  svc:{1}  tweaks:{2}  apps:{3}" -f $item.AppxCount, $item.SvcCount, $item.TweakCount, $item.WingetCnt)
+            }
+            if ($i -eq $cursor) {
+                Write-Host ("   ${AnsiInverse} $G_PTR {0,-10}  {1,-44} ${AnsiReset}" -f $item.Name.ToUpper(), $stats)
+            } else {
+                Write-Host ("     {0,-10}  ${AnsiDim}{1}${AnsiReset}" -f $item.Name.ToUpper(), $stats)
             }
             if (-not [string]::IsNullOrWhiteSpace($item.Description)) {
-                Write-Host ("               ${AnsiDim}{0}${AnsiReset}" -f $item.Description)
+                Write-Host ("                 ${AnsiDim}{0}${AnsiReset}" -f $item.Description)
             }
             Write-Host ""
         }
@@ -247,8 +265,35 @@ function Select-ProfileMenu {
         switch ($key.Key) {
             ([ConsoleKey]::UpArrow)   { $cursor = if ($cursor -le 0) { $items.Count - 1 } else { $cursor - 1 } }
             ([ConsoleKey]::DownArrow) { $cursor = if ($cursor -ge ($items.Count - 1)) { 0 } else { $cursor + 1 } }
-            ([ConsoleKey]::Enter)     { return $items[$cursor].Merged }
             ([ConsoleKey]::Escape)    { return $null }
+            ([ConsoleKey]::Enter) {
+                $sel = $items[$cursor]
+                if (-not $sel.IsCustomPicker) {
+                    return [pscustomobject]@{ Merged = $sel.Merged; ProfilePath = "" }
+                }
+                $customJson = $null
+                try {
+                    Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
+                    $dlg = New-Object System.Windows.Forms.OpenFileDialog
+                    $dlg.Title = "Select Custom Base11 Profile JSON"
+                    $dlg.Filter = "Profile JSON (*.json)|*.json|All Files (*.*)|*.*"
+                    $dlg.InitialDirectory = $ProfilesDir
+                    if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+                        $customJson = $dlg.FileName
+                    }
+                } catch {
+                    $customJson = Read-Host "   Custom profile .json path"
+                }
+                if (-not [string]::IsNullOrWhiteSpace($customJson) -and (Test-Path -LiteralPath $customJson -PathType Leaf)) {
+                    try {
+                        $loaded = Get-MergedProfile -ProfileName $customJson -ProfilesDir $ProfilesDir
+                        return [pscustomobject]@{ Merged = $loaded; ProfilePath = $customJson }
+                    } catch {
+                        Write-Host "   ${AnsiRed}Invalid profile JSON: $($_.Exception.Message)${AnsiReset}"
+                        Start-Sleep -Milliseconds 1800
+                    }
+                }
+            }
         }
     }
 }
@@ -408,8 +453,10 @@ function Invoke-Tui {
         $isoPath = Select-IsoFilePath -IsAdmin $isAdmin -OscdimgPath $oscdimgPath
         if ([string]::IsNullOrWhiteSpace($isoPath)) { return 0 }
 
-        $mergedProfile = Select-ProfileMenu -IsAdmin $isAdmin -OscdimgPath $oscdimgPath -ProfilesDir $profilesDir
-        if ($null -eq $mergedProfile) { return 0 }
+        $profileSelection = Select-ProfileMenu -IsAdmin $isAdmin -OscdimgPath $oscdimgPath -ProfilesDir $profilesDir
+        if ($null -eq $profileSelection) { return 0 }
+        $mergedProfile = $profileSelection.Merged
+        $selectedProfilePath = $profileSelection.ProfilePath
 
         $pkgResult = Select-WingetPackages -IsAdmin $isAdmin -OscdimgPath $oscdimgPath -MergedProfile $mergedProfile
         if ($null -eq $pkgResult) { return 0 }
@@ -458,6 +505,7 @@ function Invoke-Tui {
             WorkDir    = $WorkDir
             OutputPath = $outputPath
         }
+        if (-not [string]::IsNullOrWhiteSpace($selectedProfilePath)) { $buildArgs.ProfilePath = $selectedProfilePath }
         if (-not [string]::IsNullOrWhiteSpace($customPackagesPath)) { $buildArgs.CustomPackagesPath = $customPackagesPath }
         if ($opts.Mode -eq "DryRun") { $buildArgs.DryRun = $true }
         if ($opts.UseEsd) { $buildArgs.UseEsd = $true }

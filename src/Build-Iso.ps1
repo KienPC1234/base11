@@ -15,6 +15,9 @@ function Test-ValidInstallerBinary {
     if ($fi.Extension -ieq ".msi") {
         return ($hdr[0] -eq 0xD0 -and $hdr[1] -eq 0xCF -and $hdr[2] -eq 0x11 -and $hdr[3] -eq 0xE0)  # OLE MSI
     }
+    if ($fi.Extension -in @(".msixbundle", ".msix")) {
+        return ($hdr[0] -eq 0x50 -and $hdr[1] -eq 0x4B -and $hdr[2] -eq 0x03 -and $hdr[3] -eq 0x04)  # ZIP / MSIX
+    }
     return $false
 }
 
@@ -175,7 +178,7 @@ function Invoke-BuildIso {
 
     if (Test-Path -LiteralPath $installersRoot -PathType Container) {
         $localBinaries = @(Get-ChildItem -LiteralPath $installersRoot -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.Extension -in @(".exe", ".msi") -and (Test-ValidInstallerBinary -FilePath $_.FullName) })
+            Where-Object { $_.Extension -in @(".exe", ".msi", ".msixbundle", ".msix") -and (Test-ValidInstallerBinary -FilePath $_.FullName) })
         if ($localBinaries.Count -gt 0) {
             $oemInstallersDir = Join-Path $oemBase11Dir "installers"
             New-Item -ItemType Directory -Path $oemInstallersDir -Force | Out-Null
@@ -249,7 +252,7 @@ function Invoke-BuildIso {
         name           = $modelName
         profile        = $MergedProfile.name
         edition        = $Context.Edition
-        base11_version = "0.7.0"
+        base11_version = "0.8.0"
         built_at       = (Get-Date -Format "o")
     }
     $releaseJsonPath = Join-Path $oemBase11Dir "release.json"

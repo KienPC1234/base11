@@ -11,9 +11,10 @@
 param(
     [string]$BaseDir = $PSScriptRoot,
     [string]$PackagesFile = (Join-Path $PSScriptRoot "packages.json"),
+    [string]$CustomProfilePath = "",
     [string]$ReleaseFile = (Join-Path $PSScriptRoot "release.json"),
     [string]$LogFile = (Join-Path $PSScriptRoot "install.log"),
-    [int]$NetworkWaitSeconds = 60,
+    [int]$NetworkWaitSeconds = 30,
     [int]$NetworkPollIntervalSeconds = 5,
     [string]$WingetDownloadUrl = "https://aka.ms/getwinget",
     [int]$AutoCloseSeconds = 12,
@@ -275,10 +276,10 @@ function Install-OfflineAppsSafe {
     }
 
     $files = @(Get-ChildItem -LiteralPath $InstallersDir -File -ErrorAction SilentlyContinue |
-        Where-Object { $_.Extension -in @(".exe", ".msi") } |
+        Where-Object { $_.Extension -in @(".exe", ".msi", ".msixbundle", ".msix") } |
         Sort-Object Name)
     if ($files.Count -eq 0) {
-        Write-Log -Message "No .exe/.msi files found in $InstallersDir." -Level "SKIP"
+        Write-Log -Message "No .exe/.msi/.msixbundle files found in $InstallersDir." -Level "SKIP"
         return $installedIds
     }
 
@@ -327,20 +328,28 @@ function Install-OfflineAppsSafe {
         }
 
         try {
-            if ($file.Extension -ieq ".msi") {
-                $msiArgs = "/i `"$($file.FullName)`" $argsStr"
-                $proc = Start-Process -FilePath "msiexec.exe" -ArgumentList $msiArgs -Wait -PassThru -ErrorAction Stop
-            } else {
-                $proc = Start-Process -FilePath $file.FullName -ArgumentList $argsStr -Wait -PassThru -ErrorAction Stop
-            }
-
-            if ($proc.ExitCode -in @(0, 3010, 1638)) {
-                Write-Log -Message "Offline installed: $displayName (exit $($proc.ExitCode))" -Level "OK"
+            if ($file.Extension -in @(".msixbundle", ".msix")) {
+                Add-AppxPackage -Path $file.FullName -ErrorAction Stop
+                Write-Log -Message "Offline installed (MSIX): $displayName" -Level "OK"
                 if (-not [string]::IsNullOrWhiteSpace($wingetId)) {
                     [void]$installedIds.Add($wingetId)
                 }
             } else {
-                Write-Log -Message "Offline installer '$displayName' exited with code $($proc.ExitCode)" -Level "WARN"
+                if ($file.Extension -ieq ".msi") {
+                    $msiArgs = "/i `"$($file.FullName)`" $argsStr"
+                    $proc = Start-Process -FilePath "msiexec.exe" -ArgumentList $msiArgs -Wait -PassThru -ErrorAction Stop
+                } else {
+                    $proc = Start-Process -FilePath $file.FullName -ArgumentList $argsStr -Wait -PassThru -ErrorAction Stop
+                }
+
+                if ($proc.ExitCode -in @(0, 3010, 1638)) {
+                    Write-Log -Message "Offline installed: $displayName (exit $($proc.ExitCode))" -Level "OK"
+                    if (-not [string]::IsNullOrWhiteSpace($wingetId)) {
+                        [void]$installedIds.Add($wingetId)
+                    }
+                } else {
+                    Write-Log -Message "Offline installer '$displayName' exited with code $($proc.ExitCode)" -Level "WARN"
+                }
             }
         } catch {
             Write-Log -Message "Failed to run offline installer '$displayName': $($_.Exception.Message)" -Level "WARN"
@@ -440,27 +449,55 @@ function Test-InternetFast {
 
 function Wait-ForInternetSafe {
     param(
-        [int]$TimeoutSeconds = 60,
-        [int]$PollSeconds = 5
+        [int]$TimeoutSeconds = 30,
+        [int]$PollSeconds = 5,
+        [int]$PendingWingetCount = 0,
+        [switch]$NonInteractive
     )
 
-    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
-    $attempt = 0
-    while ((Get-Date) -lt $deadline) {
-        $attempt++
-        if (Test-InternetFast) {
-            Write-Log -Message "Internet connectivity confirmed (attempt $attempt)." -Level "OK"
-            return $true
+    while ($true) {
+        $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+        $attempt = 0
+        while ((Get-Date) -lt $deadline) {
+            $attempt++
+            if (Test-InternetFast) {
+                Write-Log -Message "Internet connectivity confirmed (attempt $attempt)." -Level "OK"
+                return $true
+            }
+            $remaining = [int][math]::Max(0, ($deadline - (Get-Date)).TotalSeconds)
+            if ($remaining -le 0) { break }
+            $sleepFor = [math]::Min($PollSeconds, $remaining)
+            Write-Host ("         Waiting for network... ({0}s left)" -f $remaining) -ForegroundColor DarkGray
+            Start-Sleep -Seconds $sleepFor
         }
-        $remaining = [int][math]::Max(0, ($deadline - (Get-Date)).TotalSeconds)
-        if ($remaining -le 0) { break }
-        $sleepFor = [math]::Min($PollSeconds, $remaining)
-        Write-Host ("         Waiting for network... ({0}s left)" -f $remaining) -ForegroundColor DarkGray
-        Start-Sleep -Seconds $sleepFor
-    }
 
-    Write-Log -Message "No internet after ${TimeoutSeconds}s. Skipping winget installs safely." -Level "SKIP"
-    return $false
+        if ($PendingWingetCount -le 0 -or $NonInteractive) {
+            Write-Log -Message "No internet after ${TimeoutSeconds}s. Skipping winget installs safely." -Level "SKIP"
+            return $false
+        }
+
+        $wBar = $G_DH * 58
+        Write-Host ""
+        Write-Host "    $G_TL$wBar$G_TR" -ForegroundColor Yellow
+        Write-Host "    $G_DV  NO INTERNET CONNECTION DETECTED                         $G_DV" -ForegroundColor Yellow
+        Write-Host ("    $G_DV  {0,-54}  $G_DV" -f "$PendingWingetCount winget package(s) require internet to continue.") -ForegroundColor White
+        Write-Host "    $G_DV  Connect Wi-Fi / Ethernet now, then press [R] to Retry   $G_DV" -ForegroundColor DarkGray
+        Write-Host "    $G_DV  or press [S] to Skip (re-run C:\Base11\post-install.ps1)$G_DV" -ForegroundColor DarkGray
+        Write-Host "    $G_BL$wBar$G_BR" -ForegroundColor Yellow
+
+        try {
+            $choice = (Read-Host "    Choose [R] Retry or [S] Skip").Trim().ToUpperInvariant()
+            if ($choice -eq "R") {
+                Write-Log -Message "Retrying internet connection check..." -Level "INFO"
+                continue
+            }
+        } catch {
+            # Non-interactive host fallback
+        }
+
+        Write-Log -Message "User skipped online winget installs (offline mode)." -Level "SKIP"
+        return $false
+    }
 }
 
 function Resolve-WingetExe {
@@ -475,14 +512,22 @@ function Resolve-WingetExe {
     return $found
 }
 
-function Test-WingetUsable {
+function Test-WingetHealth {
     param([AllowNull()][string]$ExePath)
-    if ([string]::IsNullOrWhiteSpace($ExePath)) { return $false }
+    if ([string]::IsNullOrWhiteSpace($ExePath)) { return $null }
     try {
-        $ver = & $ExePath --version 2>&1
-        return ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace([string]$ver))
+        $verOut = (& $ExePath --version 2>&1) -join " "
+        if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($verOut)) { return $null }
+
+        $srcOut = (& $ExePath source list 2>&1) -join "`n"
+        if ($LASTEXITCODE -ne 0 -or ($srcOut -notmatch '(?i)\bwinget\b')) {
+            Write-Log -Message "winget source catalog missing/corrupted; resetting sources..." -Level "WARN"
+            & $ExePath source reset --force --disable-interactivity 2>&1 | Out-Null
+            & $ExePath source update --disable-interactivity 2>&1 | Out-Null
+        }
+        return $verOut.Trim()
     } catch {
-        return $false
+        return $null
     }
 }
 
@@ -490,7 +535,9 @@ function Ensure-WingetSafe {
     param([string]$DownloadUrl)
 
     $exe = Resolve-WingetExe
-    if (Test-WingetUsable -ExePath $exe) {
+    $ver = Test-WingetHealth -ExePath $exe
+    if (-not [string]::IsNullOrWhiteSpace($ver)) {
+        Write-Log -Message "winget health check passed ($ver)." -Level "OK"
         return $exe
     }
 
@@ -503,7 +550,9 @@ function Ensure-WingetSafe {
     }
 
     $exe = Resolve-WingetExe
-    if (Test-WingetUsable -ExePath $exe) {
+    $ver = Test-WingetHealth -ExePath $exe
+    if (-not [string]::IsNullOrWhiteSpace($ver)) {
+        Write-Log -Message "winget ready after AppX registration ($ver)." -Level "OK"
         return $exe
     }
 
@@ -523,7 +572,9 @@ function Ensure-WingetSafe {
     }
 
     $exe = Resolve-WingetExe
-    if (Test-WingetUsable -ExePath $exe) {
+    $ver = Test-WingetHealth -ExePath $exe
+    if (-not [string]::IsNullOrWhiteSpace($ver)) {
+        Write-Log -Message "winget ready after GitHub bundle install ($ver)." -Level "OK"
         return $exe
     }
     return $null
@@ -637,7 +688,7 @@ try {
 
     $modelName = "Base11 26H2"
     $profileName = "default"
-    $b11Version = "0.7.0"
+    $b11Version = "0.8.0"
     if (Test-Path -LiteralPath $ReleaseFile -PathType Leaf) {
         try {
             $rel = Get-Content -LiteralPath $ReleaseFile -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -678,6 +729,33 @@ try {
         Write-Log -Message "Manifest not found: $PackagesFile (continuing system tweaks only)." -Level "WARN"
     }
 
+    # Optional custom profile overlay when user re-runs post-install.ps1 with -CustomProfilePath
+    if (-not [string]::IsNullOrWhiteSpace($CustomProfilePath) -and (Test-Path -LiteralPath $CustomProfilePath -PathType Leaf)) {
+        try {
+            $customJson = Get-Content -LiteralPath $CustomProfilePath -Raw -Encoding UTF8 | ConvertFrom-Json
+            $pkgList = [System.Collections.Generic.List[string]]::new()
+            foreach ($p in $packages) { if (-not [string]::IsNullOrWhiteSpace([string]$p)) { $pkgList.Add([string]$p) } }
+            if ($null -ne $customJson.PSObject.Properties["winget_packages"]) {
+                foreach ($addPkg in @($customJson.winget_packages)) {
+                    if (-not [string]::IsNullOrWhiteSpace([string]$addPkg) -and -not ($pkgList -contains [string]$addPkg)) {
+                        $pkgList.Add([string]$addPkg)
+                    }
+                }
+            }
+            if ($null -ne $customJson.PSObject.Properties["exclude_winget_packages"]) {
+                foreach ($rmPkg in @($customJson.exclude_winget_packages)) {
+                    for ($k = $pkgList.Count - 1; $k -ge 0; $k--) {
+                        if ($pkgList[$k] -ieq [string]$rmPkg) { $pkgList.RemoveAt($k) }
+                    }
+                }
+            }
+            $packages = $pkgList.ToArray()
+            Write-Log -Message "Applied custom profile JSON overlay: $CustomProfilePath ($($packages.Count) packages)." -Level "OK"
+        } catch {
+            Write-Log -Message "Failed to apply custom profile '$CustomProfilePath': $($_.Exception.Message)" -Level "WARN"
+        }
+    }
+
     $totalSteps = 7
 
     Invoke-SafeStep -Step 1 -Total $totalSteps -Title "Apply Desktop Wallpaper" -Action {
@@ -701,12 +779,13 @@ try {
         $script:offlineDoneIds = Install-OfflineAppsSafe -InstallersDir (Join-Path $BaseDir "installers") -ManifestEntries $offlineManifest
     }
 
+    $remainingPackages = @($packages | Where-Object { -not $script:offlineDoneIds.Contains([string]$_) })
+
     $script:hasNet = $false
     Invoke-SafeStep -Step 6 -Total $totalSteps -Title "Check Internet Connectivity" -Action {
-        $script:hasNet = Wait-ForInternetSafe -TimeoutSeconds $NetworkWaitSeconds -PollSeconds $NetworkPollIntervalSeconds
+        $script:hasNet = Wait-ForInternetSafe -TimeoutSeconds $NetworkWaitSeconds -PollSeconds $NetworkPollIntervalSeconds -PendingWingetCount $remainingPackages.Count -NonInteractive:$SkipPause
     }
 
-    $remainingPackages = @($packages | Where-Object { -not $script:offlineDoneIds.Contains([string]$_) })
     Invoke-SafeStep -Step 7 -Total $totalSteps -Title "Install Remaining Winget Packages ($($remainingPackages.Count))" -Action {
         if ($remainingPackages.Count -eq 0) {
             Write-Log -Message "All configured packages already installed offline (or none configured)." -Level "SKIP"

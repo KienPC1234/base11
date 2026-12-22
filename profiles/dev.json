@@ -30,6 +30,22 @@
       "description": "Enable Windows Developer Mode"
     }
   ],
+  "offline_installers": [
+    {
+      "name": "PowerShell 7 x64",
+      "winget_id": "Microsoft.PowerShell",
+      "filename": "PowerShell-x64.msi",
+      "url": "https://github.com/PowerShell/PowerShell/releases/download/v7.6.11/PowerShell-7.6.11-win-x64.msi",
+      "args": "/qn /norestart ADD_EXPLORER_CONTEXT_MENU_OPENPOWERSHELL=1 ADD_FILE_CONTEXT_MENU_RUNPOWERSHELL=1 ENABLE_PSREMOTING=0 REGISTER_MANIFEST=1"
+    },
+    {
+      "name": "Windows Terminal",
+      "winget_id": "Microsoft.WindowsTerminal",
+      "filename": "WindowsTerminal.msixbundle",
+      "url": "https://github.com/microsoft/terminal/releases/download/v1.25.3521.0/Microsoft.WindowsTerminal_1.25.3521.0_8wekyb3d8bbwe.msixbundle",
+      "args": ""
+    }
+  ],
   "winget_packages": [
     "Git.Git",
     "Microsoft.VisualStudioCode",
