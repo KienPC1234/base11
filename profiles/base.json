@@ -539,6 +539,29 @@
       "description": "Disable Fast Startup to avoid dual-boot and hardware state issues"
     }
   ],
+  "offline_installers": [
+    {
+      "name": "7-Zip x64",
+      "winget_id": "7zip.7zip",
+      "filename": "7z-x64.msi",
+      "url": "https://www.7-zip.org/a/7z2409-x64.msi",
+      "args": "/qn /norestart"
+    },
+    {
+      "name": "Visual C++ 2015-2022 Redistributable x64",
+      "winget_id": "Microsoft.VCRedist.2015+.x64",
+      "filename": "vc_redist.x64.exe",
+      "url": "https://aka.ms/vs/17/release/vc_redist.x64.exe",
+      "args": "/install /quiet /norestart"
+    },
+    {
+      "name": "Mozilla Firefox x64",
+      "winget_id": "Mozilla.Firefox",
+      "filename": "Firefox-Setup-x64.exe",
+      "url": "https://download.mozilla.org/?product=firefox-latest-ssl&os=win64&lang=en-US",
+      "args": "/S"
+    }
+  ],
   "winget_packages": [
     "7zip.7zip",
     "Microsoft.VCRedist.2015+.x64",

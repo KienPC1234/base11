@@ -211,14 +211,123 @@ namespace Base11Native {
 }
 
 function Set-AdaptivePowerPlan {
+    $schemeList = (& powercfg.exe /list 2>&1) -join "`n"
+    $ultimateGuid = $null
+    $highPerfGuid = $null
+
+    if ($schemeList -match '([0-9a-fA-F-]{36})\s+\(Ultimate Performance\)') {
+        $ultimateGuid = $Matches[1]
+    } else {
+        $dupUlt = (& powercfg.exe /duplicatescheme e9a42b02-d5df-448d-aa00-03f14749eb61 2>&1) -join " "
+        if ($dupUlt -match '([0-9a-fA-F-]{36})') {
+            $ultimateGuid = $Matches[1]
+            Write-Log -Message "Unlocked Ultimate Performance power plan ($ultimateGuid)." -Level "OK"
+        }
+    }
+
+    if ($schemeList -match '([0-9a-fA-F-]{36})\s+\(High performance\)') {
+        $highPerfGuid = $Matches[1]
+    } else {
+        $dupHigh = (& powercfg.exe /duplicatescheme 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c 2>&1) -join " "
+        if ($dupHigh -match '([0-9a-fA-F-]{36})') {
+            $highPerfGuid = $Matches[1]
+            Write-Log -Message "Unlocked High Performance power plan ($highPerfGuid)." -Level "OK"
+        }
+    }
+
+    # Unhide useful advanced power attributes (Processor boost mode, PCIe ASPM, Min processor state)
+    $hiddenAttrs = @(
+        @("54533251-82be-4824-96c1-47b60b740d00", "be337238-0d82-4146-a960-4f3749d470c7"),
+        @("501a4d13-42af-4429-9fd1-a8218c268e20", "ee12f906-d277-404b-b6da-e5fa1a576df5"),
+        @("54533251-82be-4824-96c1-47b60b740d00", "893dee8e-2bef-41e0-89c6-b55d0929964c")
+    )
+    foreach ($attr in $hiddenAttrs) {
+        & powercfg.exe -attributes $attr[0] $attr[1] -ATTRIB_HIDE 2>&1 | Out-Null
+    }
+    Write-Log -Message "Unlocked hidden Advanced Power Settings (CPU Boost Mode, PCIe ASPM)." -Level "OK"
+
     $batteries = @(Get-CimInstance -ClassName Win32_Battery -ErrorAction SilentlyContinue)
     if ($batteries.Count -gt 0) {
         & powercfg.exe /setactive 381b4222-f694-41f0-9685-ff5bb260df2e 2>&1 | Out-Null
-        Write-Log -Message "Laptop battery detected: keeping Balanced power plan." -Level "OK"
+        Write-Log -Message "Laptop battery detected: active plan = Balanced (Ultimate & High Performance unlocked)." -Level "OK"
+    } elseif (-not [string]::IsNullOrWhiteSpace($ultimateGuid)) {
+        & powercfg.exe /setactive $ultimateGuid 2>&1 | Out-Null
+        Write-Log -Message "Desktop/VM detected: activated Ultimate Performance power plan." -Level "OK"
+    } elseif (-not [string]::IsNullOrWhiteSpace($highPerfGuid)) {
+        & powercfg.exe /setactive $highPerfGuid 2>&1 | Out-Null
+        Write-Log -Message "Desktop/VM detected: activated High Performance power plan." -Level "OK"
     } else {
         & powercfg.exe /setactive 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c 2>&1 | Out-Null
         Write-Log -Message "Desktop/VM detected: activated High Performance power plan." -Level "OK"
     }
+}
+
+function Install-OfflineAppsSafe {
+    param(
+        [string]$InstallersDir,
+        [object[]]$ManifestEntries
+    )
+
+    $installedIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    if (-not (Test-Path -LiteralPath $InstallersDir -PathType Container)) {
+        Write-Log -Message "No offline installers folder staged ($InstallersDir)." -Level "SKIP"
+        return $installedIds
+    }
+
+    $files = @(Get-ChildItem -LiteralPath $InstallersDir -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.Extension -in @(".exe", ".msi") } |
+        Sort-Object Name)
+    if ($files.Count -eq 0) {
+        Write-Log -Message "No .exe/.msi files found in $InstallersDir." -Level "SKIP"
+        return $installedIds
+    }
+
+    $idx = 0
+    $total = $files.Count
+    foreach ($file in $files) {
+        $idx++
+        $meta = $null
+        if ($null -ne $ManifestEntries) {
+            $meta = $ManifestEntries | Where-Object { $_.filename -ieq $file.Name } | Select-Object -First 1
+        }
+        $displayName = if ($null -ne $meta -and -not [string]::IsNullOrWhiteSpace([string]$meta.name)) { [string]$meta.name } else { $file.BaseName }
+        $wingetId = if ($null -ne $meta -and $null -ne $meta.PSObject.Properties["winget_id"]) { [string]$meta.winget_id } else { "" }
+        $argsStr = if ($null -ne $meta -and -not [string]::IsNullOrWhiteSpace([string]$meta.args)) {
+            [string]$meta.args
+        } elseif ($file.Extension -ieq ".msi") {
+            "/qn /norestart"
+        } else {
+            "/S"
+        }
+
+        $pct = [int][math]::Floor(($idx / [double]$total) * 100)
+        $barWidth = 22
+        $filled = [int][math]::Floor(($pct / 100.0) * $barWidth)
+        $bar = ($G_FULL * $filled) + ($G_EMPTY * ($barWidth - $filled))
+        Write-Host ("         [{0}] {1,3}%  ({2}/{3}) {4}" -f $bar, $pct, $idx, $total, $displayName) -ForegroundColor Cyan
+
+        try {
+            if ($file.Extension -ieq ".msi") {
+                $msiArgs = "/i `"$($file.FullName)`" $argsStr"
+                $proc = Start-Process -FilePath "msiexec.exe" -ArgumentList $msiArgs -Wait -PassThru -ErrorAction Stop
+            } else {
+                $proc = Start-Process -FilePath $file.FullName -ArgumentList $argsStr -Wait -PassThru -ErrorAction Stop
+            }
+
+            if ($proc.ExitCode -in @(0, 3010, 1638)) {
+                Write-Log -Message "Offline installed: $displayName (exit $($proc.ExitCode))" -Level "OK"
+                if (-not [string]::IsNullOrWhiteSpace($wingetId)) {
+                    [void]$installedIds.Add($wingetId)
+                }
+            } else {
+                Write-Log -Message "Offline installer '$displayName' exited with code $($proc.ExitCode)" -Level "WARN"
+            }
+        } catch {
+            Write-Log -Message "Failed to run offline installer '$displayName': $($_.Exception.Message)" -Level "WARN"
+        }
+    }
+
+    return $installedIds
 }
 
 function Disable-TelemetryTasks {
@@ -508,7 +617,7 @@ try {
 
     $modelName = "Base11 26H2"
     $profileName = "default"
-    $b11Version = "0.6.1"
+    $b11Version = "0.7.0"
     if (Test-Path -LiteralPath $ReleaseFile -PathType Leaf) {
         try {
             $rel = Get-Content -LiteralPath $ReleaseFile -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -525,6 +634,7 @@ try {
 
     $packages = @()
     $disableTasks = @()
+    $offlineManifest = @()
     if (Test-Path -LiteralPath $PackagesFile -PathType Leaf) {
         try {
             $manifest = Get-Content -LiteralPath $PackagesFile -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -537,6 +647,9 @@ try {
                 if ($null -ne $manifest.PSObject.Properties["disable_scheduled_tasks"]) {
                     $disableTasks = @($manifest.disable_scheduled_tasks)
                 }
+                if ($null -ne $manifest.PSObject.Properties["offline_installers"]) {
+                    $offlineManifest = @($manifest.offline_installers)
+                }
             }
         } catch {
             Write-Log -Message "Failed to parse packages.json: $($_.Exception.Message)" -Level "WARN"
@@ -545,13 +658,13 @@ try {
         Write-Log -Message "Manifest not found: $PackagesFile (continuing system tweaks only)." -Level "WARN"
     }
 
-    $totalSteps = 6
+    $totalSteps = 7
 
     Invoke-SafeStep -Step 1 -Total $totalSteps -Title "Apply Desktop Wallpaper" -Action {
         Set-DesktopWallpaperNow
     }
 
-    Invoke-SafeStep -Step 2 -Total $totalSteps -Title "Configure Adaptive Power Plan" -Action {
+    Invoke-SafeStep -Step 2 -Total $totalSteps -Title "Unlock & Configure Power Plans" -Action {
         Set-AdaptivePowerPlan
     }
 
@@ -563,14 +676,20 @@ try {
         Remove-EdgeBrowserSafe
     }
 
+    $script:offlineDoneIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    Invoke-SafeStep -Step 5 -Total $totalSteps -Title "Install Bundled Offline Apps (no internet required)" -Action {
+        $script:offlineDoneIds = Install-OfflineAppsSafe -InstallersDir (Join-Path $BaseDir "installers") -ManifestEntries $offlineManifest
+    }
+
     $script:hasNet = $false
-    Invoke-SafeStep -Step 5 -Total $totalSteps -Title "Check Internet Connectivity" -Action {
+    Invoke-SafeStep -Step 6 -Total $totalSteps -Title "Check Internet Connectivity" -Action {
         $script:hasNet = Wait-ForInternetSafe -TimeoutSeconds $NetworkWaitSeconds -PollSeconds $NetworkPollIntervalSeconds
     }
 
-    Invoke-SafeStep -Step 6 -Total $totalSteps -Title "Install Configured Winget Packages ($($packages.Count))" -Action {
-        if ($packages.Count -eq 0) {
-            Write-Log -Message "No winget packages configured." -Level "SKIP"
+    $remainingPackages = @($packages | Where-Object { -not $script:offlineDoneIds.Contains([string]$_) })
+    Invoke-SafeStep -Step 7 -Total $totalSteps -Title "Install Remaining Winget Packages ($($remainingPackages.Count))" -Action {
+        if ($remainingPackages.Count -eq 0) {
+            Write-Log -Message "All configured packages already installed offline (or none configured)." -Level "SKIP"
             return
         }
         if (-not $script:hasNet) {
@@ -583,7 +702,7 @@ try {
             return
         }
         Write-Log -Message "Using winget: $wingetExe" -Level "INFO"
-        Install-PackagesSafe -WingetExe $wingetExe -Packages $packages
+        Install-PackagesSafe -WingetExe $wingetExe -Packages $remainingPackages
     }
 } catch {
     Write-Log -Message "Unexpected fatal error: $($_.Exception.Message)" -Level "ERROR"

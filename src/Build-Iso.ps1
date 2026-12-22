@@ -112,9 +112,77 @@ function Invoke-BuildIso {
         $disableTasks = @($MergedProfile.disable_scheduled_tasks)
     }
 
+    # Optional offline app installer bundling (downloads official vendor binaries if -BundleOfflineApps is set,
+    # and stages any .exe/.msi present in InstallersPath into $OEM$\$1\Base11\installers\)
+    $stagedOfflineList = [System.Collections.Generic.List[object]]::new()
+    $installersRoot = if ($Context.ContainsKey("InstallersPath") -and -not [string]::IsNullOrWhiteSpace([string]$Context.InstallersPath)) {
+        [string]$Context.InstallersPath
+    } else {
+        Join-Path $Context.RepoRoot "installers"
+    }
+    $configuredOffline = @()
+    if ($null -ne $MergedProfile.PSObject.Properties["offline_installers"]) {
+        $configuredOffline = @($MergedProfile.offline_installers)
+    }
+
+    if ($Context.ContainsKey("BundleOfflineApps") -and [bool]$Context.BundleOfflineApps -and $configuredOffline.Count -gt 0) {
+        if (-not (Test-Path -LiteralPath $installersRoot)) {
+            New-Item -ItemType Directory -Path $installersRoot -Force | Out-Null
+        }
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        foreach ($item in $configuredOffline) {
+            if ([string]::IsNullOrWhiteSpace([string]$item.url) -or [string]::IsNullOrWhiteSpace([string]$item.filename)) { continue }
+            $cachedFile = Join-Path $installersRoot ([string]$item.filename)
+            if (-not (Test-Path -LiteralPath $cachedFile -PathType Leaf)) {
+                Write-Output "[ISO] Downloading offline installer '$($item.name)' -> $cachedFile..."
+                try {
+                    Invoke-WebRequest -Uri ([string]$item.url) -OutFile $cachedFile -UseBasicParsing -ErrorAction Stop
+                    $szMB = [math]::Round(((Get-Item -LiteralPath $cachedFile).Length / 1MB), 1)
+                    Write-Output "[ISO] Downloaded $($item.filename) (${szMB} MB)"
+                } catch {
+                    Write-Warning "[ISO] Failed to download '$($item.name)': $($_.Exception.Message). Skipping offline bundle for this app."
+                    if (Test-Path -LiteralPath $cachedFile) { Remove-Item -LiteralPath $cachedFile -Force -ErrorAction SilentlyContinue }
+                }
+            } else {
+                Write-Output "[ISO] Using cached offline installer: $($item.filename)"
+            }
+        }
+    }
+
+    if (Test-Path -LiteralPath $installersRoot -PathType Container) {
+        $localBinaries = @(Get-ChildItem -LiteralPath $installersRoot -File -ErrorAction SilentlyContinue |
+            Where-Object { $_.Extension -in @(".exe", ".msi") })
+        if ($localBinaries.Count -gt 0) {
+            $oemInstallersDir = Join-Path $oemBase11Dir "installers"
+            New-Item -ItemType Directory -Path $oemInstallersDir -Force | Out-Null
+            foreach ($bin in $localBinaries) {
+                Copy-Item -LiteralPath $bin.FullName -Destination (Join-Path $oemInstallersDir $bin.Name) -Force
+                $meta = $configuredOffline | Where-Object { $_.filename -ieq $bin.Name } | Select-Object -First 1
+                if ($null -ne $meta) {
+                    $stagedOfflineList.Add([ordered]@{
+                            name      = [string]$meta.name
+                            winget_id = [string]$meta.winget_id
+                            filename  = $bin.Name
+                            args      = [string]$meta.args
+                        })
+                } else {
+                    $defaultArgs = if ($bin.Extension -ieq ".msi") { "/qn /norestart" } else { "/S" }
+                    $stagedOfflineList.Add([ordered]@{
+                            name      = [System.IO.Path]::GetFileNameWithoutExtension($bin.Name)
+                            winget_id = ""
+                            filename  = $bin.Name
+                            args      = $defaultArgs
+                        })
+                }
+            }
+            Write-Output "[ISO] Staged $($stagedOfflineList.Count) offline installer(s) into `$OEM`\`$1\Base11\installers\"
+        }
+    }
+
     $packagesPayload = [ordered]@{
         profile                 = $MergedProfile.name
         generated_at            = (Get-Date -Format "o")
+        offline_installers      = @($stagedOfflineList.ToArray())
         winget_packages         = @($packageList)
         disable_scheduled_tasks = @($disableTasks)
     }
@@ -129,7 +197,7 @@ function Invoke-BuildIso {
         name           = $modelName
         profile        = $MergedProfile.name
         edition        = $Context.Edition
-        base11_version = "0.6.1"
+        base11_version = "0.7.0"
         built_at       = (Get-Date -Format "o")
     }
     $releaseJsonPath = Join-Path $oemBase11Dir "release.json"

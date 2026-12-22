@@ -93,12 +93,12 @@ function Write-Banner {
     $dBar = $G_DH * $innerW
     $sBar = $G_SH * $innerW
     $tLeftPlain  = "  BASE11  //  Windows 11 26H2 Offline Builder"
-    $tRightPlain = "v0.6.1  "
+    $tRightPlain = "v0.7.0  "
     $tPad = " " * [math]::Max(1, ($innerW - $tLeftPlain.Length - $tRightPlain.Length))
 
     Write-Host ""
     Write-Host "  ${AnsiCyan}${AnsiBold}$G_TL$dBar$G_TR${AnsiReset}"
-    Write-Host "  ${AnsiCyan}${AnsiBold}$G_DV${AnsiReset}  ${AnsiWhite}${AnsiBold}BASE11${AnsiReset}  ${AnsiDim}//${AnsiReset}  ${AnsiBlue}Windows 11 26H2 Offline Builder${AnsiReset}$tPad${AnsiDim}v0.6.1${AnsiReset}  ${AnsiCyan}${AnsiBold}$G_DV${AnsiReset}"
+    Write-Host "  ${AnsiCyan}${AnsiBold}$G_DV${AnsiReset}  ${AnsiWhite}${AnsiBold}BASE11${AnsiReset}  ${AnsiDim}//${AnsiReset}  ${AnsiBlue}Windows 11 26H2 Offline Builder${AnsiReset}$tPad${AnsiDim}v0.7.0${AnsiReset}  ${AnsiCyan}${AnsiBold}$G_DV${AnsiReset}"
     Write-Host "  ${AnsiCyan}${AnsiBold}$G_BL$dBar$G_BR${AnsiReset}"
     Write-Host "   $adminBadge     $adkBadge"
     Write-Host ""
@@ -313,9 +313,10 @@ function Select-BuildOptions {
     )
 
     $modeOptions = @(
-        [pscustomobject]@{ Mode = "Build";  UseEsd = $false; Label = "Build ISO (WIM)";        Desc = "Fastest full build (recommended)" },
-        [pscustomobject]@{ Mode = "Build";  UseEsd = $true;  Label = "Build ISO (ESD)";        Desc = "Smaller ISO via /Compress:recovery (slower)" },
-        [pscustomobject]@{ Mode = "DryRun"; UseEsd = $false; Label = "DryRun (Validate Only)"; Desc = "Check prerequisites & print plan without mounting" }
+        [pscustomobject]@{ Mode = "Build";  UseEsd = $false; BundleOffline = $true;  Label = "Build ISO (WIM + Offline Apps)"; Desc = "Fast build + bundle Firefox/7-Zip/VCRedist offline" },
+        [pscustomobject]@{ Mode = "Build";  UseEsd = $false; BundleOffline = $false; Label = "Build ISO (WIM standard)";       Desc = "Fastest build (apps via winget at first logon)" },
+        [pscustomobject]@{ Mode = "Build";  UseEsd = $true;  BundleOffline = $true;  Label = "Build ISO (ESD + Offline Apps)"; Desc = "Smallest ISO (/Compress:recovery) + offline apps" },
+        [pscustomobject]@{ Mode = "DryRun"; UseEsd = $false; BundleOffline = $false; Label = "DryRun (Validate Only)";         Desc = "Check prerequisites & print plan without mounting" }
     )
     $cursor = 0
 
@@ -327,9 +328,9 @@ function Select-BuildOptions {
         for ($i = 0; $i -lt $modeOptions.Count; $i++) {
             $m = $modeOptions[$i]
             if ($i -eq $cursor) {
-                Write-Host ("   ${AnsiInverse} $G_PTR {0,-24} {1,-42} ${AnsiReset}" -f $m.Label, $m.Desc)
+                Write-Host ("   ${AnsiInverse} $G_PTR {0,-32} {1,-36} ${AnsiReset}" -f $m.Label, (Format-Truncate $m.Desc 36))
             } else {
-                Write-Host ("     {0,-24} ${AnsiDim}{1}${AnsiReset}" -f $m.Label, $m.Desc)
+                Write-Host ("     {0,-32} ${AnsiDim}{1}${AnsiReset}" -f $m.Label, $m.Desc)
             }
         }
 
@@ -460,6 +461,7 @@ function Invoke-Tui {
         if (-not [string]::IsNullOrWhiteSpace($customPackagesPath)) { $buildArgs.CustomPackagesPath = $customPackagesPath }
         if ($opts.Mode -eq "DryRun") { $buildArgs.DryRun = $true }
         if ($opts.UseEsd) { $buildArgs.UseEsd = $true }
+        if ($opts.BundleOffline) { $buildArgs.BundleOfflineApps = $true }
 
         Write-Banner -IsAdmin $isAdmin -OscdimgPath $oscdimgPath
         Write-Host "  ${AnsiWhite}${AnsiBold}Build Progress${AnsiReset}"

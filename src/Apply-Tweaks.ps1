@@ -75,6 +75,7 @@ function Get-MergedProfile {
     $wingetPackages = [System.Collections.Generic.List[string]]::new()
     $seenPackages = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 
+    $offlineByFile = [ordered]@{}
     $tweaksByKey = [ordered]@{}
     $brandingMerged = [ordered]@{}
 
@@ -101,6 +102,19 @@ function Get-MergedProfile {
         }
         if ($null -ne $p.PSObject.Properties["winget_packages"]) {
             Add-UniqueValues -TargetList $wingetPackages -SeenSet $seenPackages -Values @($p.winget_packages)
+        }
+        if ($null -ne $p.PSObject.Properties["offline_installers"]) {
+            foreach ($inst in @($p.offline_installers)) {
+                if ($null -eq $inst -or [string]::IsNullOrWhiteSpace([string]$inst.filename)) { continue }
+                $fKey = ([string]$inst.filename).ToLowerInvariant()
+                $offlineByFile[$fKey] = [pscustomobject]@{
+                    name      = if ($null -ne $inst.PSObject.Properties["name"]) { [string]$inst.name } else { [string]$inst.filename }
+                    winget_id = if ($null -ne $inst.PSObject.Properties["winget_id"]) { [string]$inst.winget_id } else { "" }
+                    filename  = [string]$inst.filename
+                    url       = if ($null -ne $inst.PSObject.Properties["url"]) { [string]$inst.url } else { "" }
+                    args      = if ($null -ne $inst.PSObject.Properties["args"]) { [string]$inst.args } else { "/S" }
+                }
+            }
         }
         if ($null -ne $p.PSObject.Properties["registry_tweaks"]) {
             foreach ($tweak in @($p.registry_tweaks)) {
@@ -155,6 +169,7 @@ function Get-MergedProfile {
         disable_services        = $disableServices.ToArray()
         disable_scheduled_tasks = $disableTasks.ToArray()
         registry_tweaks         = @($tweaksByKey.Values)
+        offline_installers      = @($offlineByFile.Values)
         winget_packages         = $wingetPackages.ToArray()
     }
 }

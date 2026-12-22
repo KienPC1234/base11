@@ -15,6 +15,8 @@ param(
     [string]$OutputPath = "$PSScriptRoot\output\Base11_26H2_$Profile.iso",
     [string]$CustomPackagesPath = "",
     [string]$DriversPath = (Join-Path $PSScriptRoot "drivers"),
+    [string]$InstallersPath = (Join-Path $PSScriptRoot "installers"),
+    [switch]$BundleOfflineApps,
     [switch]$UseEsd,
     [switch]$DryRun
 )
@@ -76,6 +78,8 @@ $context = @{
     OutputPath         = $OutputPath
     CustomPackagesPath = $resolvedCustomPackagesPath
     DriversPath        = $DriversPath
+    InstallersPath     = $InstallersPath
+    BundleOfflineApps  = [bool]$BundleOfflineApps
     WimPath            = $null
     OscdimgPath        = $null
     SourceIsoMounted   = $false
@@ -102,7 +106,7 @@ try {
     $innerWidth = 66
     $bar = $gDH * $innerWidth
     $titleLeft = "  BASE11  //  Windows 11 26H2 Offline ISO Builder"
-    $titleRight = "v0.6.1  "
+    $titleRight = "v0.7.0  "
     $titlePad = " " * [math]::Max(1, ($innerWidth - $titleLeft.Length - $titleRight.Length))
     $modeLabel = if ($DryRun) { "DryRun" } elseif ($UseEsd) { "Build (ESD)" } else { "Build (WIM)" }
 
@@ -114,13 +118,16 @@ try {
     Write-Host ("   Source  : {0}" -f $resolvedIsoPath) -ForegroundColor DarkGray
     Write-Host ("   Output  : {0}" -f $OutputPath) -ForegroundColor DarkGray
     Write-Host ("   Log     : {0}" -f $logFile) -ForegroundColor DarkGray
+    if ($BundleOfflineApps) {
+        Write-Host ("   Offline : Enabled (bundling vendor installers from {0})" -f $InstallersPath) -ForegroundColor DarkGray
+    }
     if (-not [string]::IsNullOrWhiteSpace($resolvedCustomPackagesPath)) {
         Write-Host ("   Pkgs    : {0}" -f $resolvedCustomPackagesPath) -ForegroundColor DarkGray
     }
     Write-Host ""
 
     # Step 1: Environment check (Stage 1: 0% -> 15%)
-    Write-BuildProgress -Stage 1 -Percent 0 -Message "Starting base11 v0.6.1 build pipeline..."
+    Write-BuildProgress -Stage 1 -Percent 0 -Message "Starting base11 v0.7.0 build pipeline..."
     $envResult = $null
     Test-BuildEnvironment -Context $context -AllowMissingPrerequisites:$DryRun | ForEach-Object {
         if ($_ -is [pscustomobject] -and $null -ne $_.PSObject.Properties["Passed"]) {
@@ -193,6 +200,10 @@ try {
                 Write-Output "  [$($tweak.hive)] $($tweak.path)\$($tweak.name) = $($tweak.value) ($($tweak.type))"
             }
         }
+        $cachedInstallers = if (Test-Path -LiteralPath $InstallersPath -PathType Container) {
+            @(Get-ChildItem -LiteralPath $InstallersPath -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in @(".exe", ".msi") }).Count
+        } else { 0 }
+        Write-Output "Offline installers  : bundle=$([bool]$BundleOfflineApps), configured=$($mergedProfile.offline_installers.Count), cached=$cachedInstallers"
         Write-Output "Winget packages     : $($effectivePackages.Count)"
         Write-Output "  $($effectivePackages -join ', ')"
         Write-Output "Staged autounattend : $(Join-Path $context.ExtractDir 'autounattend.xml')"

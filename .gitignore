@@ -27,3 +27,11 @@ drivers/**/*.inf
 drivers/**/*.cat
 drivers/**/*.dll
 !drivers/**/README.txt
+
+# Offline app installers (keep directory README.txt)
+installers/*.exe
+installers/*.msi
+installers/*.msix
+installers/*.msixbundle
+installers/*.zip
+!installers/README.txt
