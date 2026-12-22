@@ -282,6 +282,16 @@ function Install-OfflineAppsSafe {
         return $installedIds
     }
 
+    $expectedHashes = @{}
+    $shaFile = Join-Path $InstallersDir "checksums.sha256"
+    if (Test-Path -LiteralPath $shaFile -PathType Leaf) {
+        foreach ($line in @(Get-Content -LiteralPath $shaFile -ErrorAction SilentlyContinue)) {
+            if ($line -match '^([0-9A-Fa-f]{64})\s+\*?(.+)$') {
+                $expectedHashes[$Matches[2].Trim().ToLowerInvariant()] = $Matches[1].ToUpperInvariant()
+            }
+        }
+    }
+
     $idx = 0
     $total = $files.Count
     foreach ($file in $files) {
@@ -305,6 +315,16 @@ function Install-OfflineAppsSafe {
         $filled = [int][math]::Floor(($pct / 100.0) * $barWidth)
         $bar = ($G_FULL * $filled) + ($G_EMPTY * ($barWidth - $filled))
         Write-Host ("         [{0}] {1,3}%  ({2}/{3}) {4}" -f $bar, $pct, $idx, $total, $displayName) -ForegroundColor Cyan
+
+        # Verify SHA-256 against checksums.sha256 if present
+        $keyName = $file.Name.ToLowerInvariant()
+        if ($expectedHashes.ContainsKey($keyName)) {
+            $actualHash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256 -ErrorAction SilentlyContinue).Hash
+            if ([string]::IsNullOrWhiteSpace($actualHash) -or $actualHash.ToUpperInvariant() -ne $expectedHashes[$keyName]) {
+                Write-Log -Message "SHA-256 mismatch for '$($file.Name)'; skipping corrupted installer." -Level "WARN"
+                continue
+            }
+        }
 
         try {
             if ($file.Extension -ieq ".msi") {

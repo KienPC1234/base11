@@ -1,6 +1,23 @@
 [CmdletBinding()]
 param()
 
+function Test-ValidInstallerBinary {
+    param([Parameter(Mandatory = $true)][string]$FilePath)
+    if (-not (Test-Path -LiteralPath $FilePath -PathType Leaf)) { return $false }
+    $fi = Get-Item -LiteralPath $FilePath
+    if ($fi.Length -lt 512KB) { return $false }
+    $hdr = [byte[]]::new(4)
+    $fs = [System.IO.File]::OpenRead($FilePath)
+    try { [void]$fs.Read($hdr, 0, 4) } finally { $fs.Dispose() }
+    if ($fi.Extension -ieq ".exe") {
+        return ($hdr[0] -eq 0x4D -and $hdr[1] -eq 0x5A)  # MZ
+    }
+    if ($fi.Extension -ieq ".msi") {
+        return ($hdr[0] -eq 0xD0 -and $hdr[1] -eq 0xCF -and $hdr[2] -eq 0x11 -and $hdr[3] -eq 0xE0)  # OLE MSI
+    }
+    return $false
+}
+
 function Invoke-BuildIso {
     [CmdletBinding()]
     param(
@@ -133,30 +150,59 @@ function Invoke-BuildIso {
         foreach ($item in $configuredOffline) {
             if ([string]::IsNullOrWhiteSpace([string]$item.url) -or [string]::IsNullOrWhiteSpace([string]$item.filename)) { continue }
             $cachedFile = Join-Path $installersRoot ([string]$item.filename)
-            if (-not (Test-Path -LiteralPath $cachedFile -PathType Leaf)) {
+            if (-not (Test-ValidInstallerBinary -FilePath $cachedFile)) {
+                $partFile = "$cachedFile.part"
+                if (Test-Path -LiteralPath $partFile) { Remove-Item -LiteralPath $partFile -Force -ErrorAction SilentlyContinue }
                 Write-Output "[ISO] Downloading offline installer '$($item.name)' -> $cachedFile..."
                 try {
-                    Invoke-WebRequest -Uri ([string]$item.url) -OutFile $cachedFile -UseBasicParsing -ErrorAction Stop
+                    Invoke-WebRequest -Uri ([string]$item.url) -OutFile $partFile -UseBasicParsing -ErrorAction Stop
+                    Move-Item -LiteralPath $partFile -Destination $cachedFile -Force
+                    if (-not (Test-ValidInstallerBinary -FilePath $cachedFile)) {
+                        Remove-Item -LiteralPath $cachedFile -Force -ErrorAction SilentlyContinue
+                        throw "Downloaded file failed binary header/size validation."
+                    }
                     $szMB = [math]::Round(((Get-Item -LiteralPath $cachedFile).Length / 1MB), 1)
                     Write-Output "[ISO] Downloaded $($item.filename) (${szMB} MB)"
                 } catch {
                     Write-Warning "[ISO] Failed to download '$($item.name)': $($_.Exception.Message). Skipping offline bundle for this app."
-                    if (Test-Path -LiteralPath $cachedFile) { Remove-Item -LiteralPath $cachedFile -Force -ErrorAction SilentlyContinue }
+                    if (Test-Path -LiteralPath $partFile) { Remove-Item -LiteralPath $partFile -Force -ErrorAction SilentlyContinue }
                 }
             } else {
-                Write-Output "[ISO] Using cached offline installer: $($item.filename)"
+                Write-Output "[ISO] Using verified cached offline installer: $($item.filename)"
             }
         }
     }
 
     if (Test-Path -LiteralPath $installersRoot -PathType Container) {
         $localBinaries = @(Get-ChildItem -LiteralPath $installersRoot -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.Extension -in @(".exe", ".msi") })
+            Where-Object { $_.Extension -in @(".exe", ".msi") -and (Test-ValidInstallerBinary -FilePath $_.FullName) })
         if ($localBinaries.Count -gt 0) {
             $oemInstallersDir = Join-Path $oemBase11Dir "installers"
             New-Item -ItemType Directory -Path $oemInstallersDir -Force | Out-Null
+
+            # Load existing checksums if present to verify integrity before staging
+            $knownHashes = @{}
+            $localShaFile = Join-Path $installersRoot "checksums.sha256"
+            if (Test-Path -LiteralPath $localShaFile -PathType Leaf) {
+                foreach ($line in @(Get-Content -LiteralPath $localShaFile -ErrorAction SilentlyContinue)) {
+                    if ($line -match '^([0-9A-Fa-f]{64})\s+\*?(.+)$') {
+                        $knownHashes[$Matches[2].Trim().ToLowerInvariant()] = $Matches[1].ToUpperInvariant()
+                    }
+                }
+            }
+
+            $stagedShaLines = [System.Collections.Generic.List[string]]::new()
             foreach ($bin in $localBinaries) {
+                $actualHash = (Get-FileHash -LiteralPath $bin.FullName -Algorithm SHA256).Hash.ToUpperInvariant()
+                $keyName = $bin.Name.ToLowerInvariant()
+                if ($knownHashes.ContainsKey($keyName) -and $knownHashes[$keyName] -ne $actualHash) {
+                    Write-Warning "[ISO] SHA-256 mismatch for cached installer '$($bin.Name)' (expected $($knownHashes[$keyName]), got $actualHash). Skipping."
+                    continue
+                }
+
                 Copy-Item -LiteralPath $bin.FullName -Destination (Join-Path $oemInstallersDir $bin.Name) -Force
+                $stagedShaLines.Add("$actualHash  $($bin.Name)")
+
                 $meta = $configuredOffline | Where-Object { $_.filename -ieq $bin.Name } | Select-Object -First 1
                 if ($null -ne $meta) {
                     $stagedOfflineList.Add([ordered]@{
@@ -164,6 +210,7 @@ function Invoke-BuildIso {
                             winget_id = [string]$meta.winget_id
                             filename  = $bin.Name
                             args      = [string]$meta.args
+                            sha256    = $actualHash
                         })
                 } else {
                     $defaultArgs = if ($bin.Extension -ieq ".msi") { "/qn /norestart" } else { "/S" }
@@ -172,10 +219,15 @@ function Invoke-BuildIso {
                             winget_id = ""
                             filename  = $bin.Name
                             args      = $defaultArgs
+                            sha256    = $actualHash
                         })
                 }
             }
-            Write-Output "[ISO] Staged $($stagedOfflineList.Count) offline installer(s) into `$OEM`\`$1\Base11\installers\"
+            if ($stagedShaLines.Count -gt 0) {
+                $stagedShaLines | Set-Content -LiteralPath (Join-Path $oemInstallersDir "checksums.sha256") -Encoding ASCII
+                $stagedShaLines | Set-Content -LiteralPath $localShaFile -Encoding ASCII
+            }
+            Write-Output ('[ISO] Staged ' + $stagedOfflineList.Count + ' verified offline installer(s) + checksums.sha256 into $OEM$\$1\Base11\installers\')
         }
     }
 
