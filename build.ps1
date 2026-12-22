@@ -19,6 +19,7 @@ param(
     [string]$InstallersPath = (Join-Path $PSScriptRoot "installers"),
     [switch]$BundleOfflineApps,
     [switch]$UseEsd,
+    [switch]$KeepWorkDir,
     [switch]$DryRun
 )
 
@@ -236,6 +237,15 @@ try {
 
         # Step 6: Stage unattended files and build dual-boot ISO (Stage 4: 88% -> 100%)
         Invoke-BuildIso -Context $context -MergedProfile $mergedProfile
+
+        if (-not $KeepWorkDir) {
+            Write-Output "[Cleanup] Removing temporary working directories..."
+            foreach ($tmpDir in @($context.ExtractDir, $context.MountDir, $context.BootMountDir)) {
+                if (-not [string]::IsNullOrWhiteSpace($tmpDir) -and (Test-Path -LiteralPath $tmpDir)) {
+                    Remove-Item -LiteralPath $tmpDir -Recurse -Force -ErrorAction SilentlyContinue
+                }
+            }
+        }
 
         Write-Output ""
         Write-Output "Build completed successfully."
