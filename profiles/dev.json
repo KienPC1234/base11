@@ -1,17 +1,14 @@
 {
   "name": "dev",
   "extends": "base",
-  "description": "Developer profile enabling WSL2/VirtualMachinePlatform, Long Paths, Developer Mode, and expanded CLI/IDE tooling.",
+  "description": "Developer addon: WSL2/VirtualMachinePlatform, Long Paths, Developer Mode, offline pwsh/Terminal, and dev CLI/IDE stack.",
   "branding": {
     "oem_model": "Base11 26H2 - Dev Edition"
   },
-  "remove_appx": [],
   "enable_features": [
     "Microsoft-Windows-Subsystem-Linux",
     "VirtualMachinePlatform"
   ],
-  "disable_services": [],
-  "disable_scheduled_tasks": [],
   "registry_tweaks": [
     {
       "hive": "SYSTEM",
@@ -49,8 +46,6 @@
   "winget_packages": [
     "Git.Git",
     "Microsoft.VisualStudioCode",
-    "Microsoft.WindowsTerminal",
-    "Microsoft.PowerShell",
     "Docker.DockerDesktop",
     "OpenJS.NodeJS.LTS",
     "Python.Python.3.12",

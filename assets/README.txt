@@ -1,22 +1,24 @@
-Custom Branding Assets for base11
-===================================
+base11 Branding Assets
+======================
 
-Replace the files in this directory to customize your Windows 11 26H2 image:
+Files used by profiles/*.json (branding block):
+- wallpaper.png  : 3840x2160 (4K UHD) lossless PNG desktop wallpaper
+- lockscreen.png : 3840x2160 (4K UHD) lossless PNG lockscreen image
+- oemlogo.bmp    : 120x120 24-bit BMP logo for Settings > System > About
+- fonts/         : JetBrainsMono-Regular.ttf (SIL Open Font License 1.1)
 
-- wallpaper.png   Recommended: 1920x1080 or 3840x2160 lossless PNG
-                  (avoids JPEG banding/artifacts on dark gradients).
-                  Copied to C:\Windows\Web\Wallpaper\Base11\wallpaper.<ext>
-                  (built-in system images such as img0.jpg are never modified).
-                  JPEGImportQuality=100 is also configured to prevent Windows
-                  from re-compressing wallpapers.
+Default 4K Wallpaper Attribution & Licenses:
+- assets/wallpaper.png:
+    Title   : Nexus (Dark) - KDE Plasma 6.2
+    Author  : Krystian Zajdel (KDE Visual Design Group)
+    Source  : https://github.com/KDE/breeze (branch Plasma/6.2)
+    License : CC-BY-SA-4.0 (https://creativecommons.org/licenses/by-sa/4.0/)
 
-- lockscreen.png  Dedicated 1920x1080 lossless PNG lock screen image
-                  (dark upper-center for Windows 11 clock readability).
-                  Copied to C:\Windows\Web\Wallpaper\Base11\lockscreen.<ext>.
+- assets/lockscreen.png:
+    Title   : Scarlet Tree (Dark) - KDE Plasma 6.0
+    Author  : axo1otl (KDE Visual Design Group)
+    Source  : https://github.com/KDE/breeze (branch Plasma/6.0)
+    License : CC-BY-SA-4.0 (https://creativecommons.org/licenses/by-sa/4.0/)
 
-- oemlogo.bmp     Required format: 120x120 24-bit BMP (uncompressed/lossless).
-                  Copied to C:\Windows\System32\oemlogo.bmp and shown in
-                  Settings > System > About.
-
-To regenerate the default minimalist assets:
-  .\src\Generate-DefaultAssets.ps1 -Force
+You may replace wallpaper.png, lockscreen.png, or oemlogo.bmp with your own files,
+or disable branding in profiles/*.json ("branding.enabled": false).

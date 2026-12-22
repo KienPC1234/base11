@@ -1,0 +1,24 @@
+; Copyright (c) Base11 Project
+; Default Windows 11 Dark Mode + 4K Wallpaper Theme (applied natively by ThemeUI on first logon)
+
+[Theme]
+DisplayName=Base11 Dark
+ThemeId={B1100001-26H2-4B11-9D00-BA5E11000001}
+
+[Control Panel\Desktop]
+Wallpaper=%SystemRoot%\Web\Wallpaper\Base11\wallpaper.png
+Pattern=
+MultimonBackgrounds=0
+PicturePosition=4
+
+[VisualStyles]
+Path=%SystemRoot%\resources\themes\Aero\Aero.msstyles
+ColorStyle=NormalColor
+Size=NormalSize
+AutoColorization=0
+ColorizationColor=0XC40078D4
+SystemMode=Dark
+AppMode=Dark
+
+[MasterThemeSelector]
+MTSM=RJSPBS

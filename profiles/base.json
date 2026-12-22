@@ -42,11 +42,23 @@
     "Microsoft.Windows.DevHome",
     "MicrosoftWindows.CrossDevice",
     "Microsoft.Whiteboard",
-    "MSTeams"
+    "MSTeams",
+    "MicrosoftWindows.Client.WebExperience",
+    "Microsoft.BingFinance",
+    "Microsoft.BingSports",
+    "Microsoft.WindowsCommunicationsApps",
+    "Microsoft.Edge.GameAssist",
+    "Microsoft.StartExperiencesApp"
   ],
   "enable_features": [],
   "disable_features": [
     "Recall"
+  ],
+  "remove_capabilities": [
+    "App.StepsRecorder~~~~0.0.1.0",
+    "App.Support.QuickAssist~~~~0.0.1.0",
+    "Browser.InternetExplorer~~~~0.0.11.0",
+    "MathRecognizer~~~~0.0.1.0"
   ],
   "disable_services": [
     "DiagTrack",
@@ -54,7 +66,6 @@
     "MapsBroker",
     "RetailDemo",
     "WerSvc",
-    "DPS",
     "PhoneSvc",
     "XblAuthManager",
     "XblGameSave",
@@ -64,7 +75,8 @@
     "WpcMonSvc",
     "WalletService",
     "SEMgrSvc",
-    "wisvc"
+    "wisvc",
+    "RemoteRegistry"
   ],
   "disable_scheduled_tasks": [
     "\\Microsoft\\Windows\\Customer Experience Improvement Program\\Consolidator",
@@ -113,6 +125,14 @@
       "name": "OneDriveSetup",
       "action": "delete",
       "description": "Prevent OneDrive auto-installation on first logon"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Classes\\CLSID\\{018D5C66-4533-4307-9B53-224DE2ED1FE6}",
+      "name": "System.IsPinnedToNameSpaceTree",
+      "type": "DWord",
+      "value": 0,
+      "description": "Hide OneDrive entry from File Explorer navigation pane"
     },
     {
       "hive": "DEFAULT",
@@ -252,6 +272,38 @@
     },
     {
       "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Windows\\OOBE",
+      "name": "DisablePrivacyExperience",
+      "type": "DWord",
+      "value": 1,
+      "description": "Skip OOBE privacy toggle screens after local account creation"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Microsoft\\Windows NT\\CurrentVersion\\PasswordLess\\Device",
+      "name": "DevicePasswordlessBuildVersion",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable Windows 11 passwordless lock that breaks blank-password local account logon"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\UserProfileEngagement",
+      "name": "ScoobeSystemSettingEnabled",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable second-chance OOBE ('Let's finish setting up your device') prompts"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\ContentDeliveryManager",
+      "name": "SubscribedContent-310093Enabled",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable Windows Welcome Experience popup after entering Desktop"
+    },
+    {
+      "hive": "SOFTWARE",
       "path": "Microsoft\\EdgeUpdate",
       "name": "DoNotUpdateToEdgeWithChromium",
       "type": "DWord",
@@ -261,10 +313,10 @@
     {
       "hive": "SOFTWARE",
       "path": "Policies\\Microsoft\\EdgeUpdate",
-      "name": "InstallDefault",
+      "name": "Install{56EB18F8-B008-4CBD-B6D2-8C97FE7E9062}",
       "type": "DWord",
       "value": 0,
-      "description": "Prevent automatic Microsoft Edge browser reinstallation"
+      "description": "Prevent automatic Microsoft Edge browser reinstallation while preserving WebView2 updates"
     },
     {
       "hive": "SOFTWARE",
@@ -483,6 +535,62 @@
       "description": "Prevent Windows Update from auto-rebooting while a user is signed in"
     },
     {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Windows\\WindowsUpdate\\AU",
+      "name": "AUOptions",
+      "type": "DWord",
+      "value": 2,
+      "description": "Notify before downloading and installing Windows Updates (no silent background installs)"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Windows\\WindowsUpdate",
+      "name": "ExcludeWUDriversInQualityUpdate",
+      "type": "DWord",
+      "value": 1,
+      "description": "Prevent Windows Update from overwriting GPU/Wi-Fi/Audio drivers automatically"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Windows\\WindowsUpdate",
+      "name": "AUPowerManagement",
+      "type": "DWord",
+      "value": 0,
+      "description": "Prevent Windows Update from waking a sleeping PC to install updates"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Windows\\WindowsUpdate",
+      "name": "SetAutoRestartNotificationDisable",
+      "type": "DWord",
+      "value": 1,
+      "description": "Disable intrusive restart reminder dialogs"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Microsoft\\WindowsUpdate\\UX\\Settings",
+      "name": "RestartNotificationsAllowed2",
+      "type": "DWord",
+      "value": 0,
+      "description": "Suppress repeated Windows Update restart toast notifications"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Microsoft\\WindowsUpdate\\UX\\Settings",
+      "name": "AllowAutoWindowsUpdateDownloadOverMeteredNetwork",
+      "type": "DWord",
+      "value": 0,
+      "description": "Block automatic update downloads over metered/hotspot connections"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Windows\\DeliveryOptimization",
+      "name": "DODownloadMode",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable P2P Delivery Optimization background bandwidth sharing"
+    },
+    {
       "hive": "DEFAULT",
       "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Search",
       "name": "BingSearchEnabled",
@@ -537,6 +645,230 @@
       "type": "DWord",
       "value": 0,
       "description": "Disable Fast Startup to avoid dual-boot and hardware state issues"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\SearchSettings",
+      "name": "IsDynamicSearchBoxEnabled",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable trending/promotional highlights icon in taskbar search box"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\SearchSettings",
+      "name": "IsMSACloudSearchEnabled",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable Microsoft Account cloud search queries"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Policies\\Microsoft\\Windows\\Explorer",
+      "name": "DisableSearchBoxSuggestions",
+      "type": "DWord",
+      "value": 1,
+      "description": "Disable web search suggestions in Start and Explorer search"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "Start_IrisRecommendations",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable recommended tips and promotional items in Start menu"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "Start_AccountNotifications",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable Microsoft account sign-in nudges on Start profile button"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "Start_TrackProgs",
+      "type": "DWord",
+      "value": 0,
+      "description": "Stop tracking app launches for Start menu recommendations"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "LaunchTo",
+      "type": "DWord",
+      "value": 1,
+      "description": "Open File Explorer directly to This PC instead of Home"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "ShowSyncProviderNotifications",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable OneDrive promotional banners inside File Explorer"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Windows\\GameDVR",
+      "name": "AllowGameDVR",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable Windows Game DVR background capture policy"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "System\\GameConfigStore",
+      "name": "GameDVR_Enabled",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable Game DVR for default user profile"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Windows\\System",
+      "name": "EnableActivityFeed",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable Windows Activity History feed"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Windows\\System",
+      "name": "PublishUserActivities",
+      "type": "DWord",
+      "value": 0,
+      "description": "Prevent publishing local user activities"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Windows\\System",
+      "name": "UploadUserActivities",
+      "type": "DWord",
+      "value": 0,
+      "description": "Prevent uploading user activities to Microsoft"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Speech_OneCore\\Settings\\OnlineSpeechPrivacy",
+      "name": "HasAccepted",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable Online Speech Recognition"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\InputPersonalization",
+      "name": "RestrictImplicitInkCollection",
+      "type": "DWord",
+      "value": 1,
+      "description": "Disable implicit inking personalization data collection"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\InputPersonalization",
+      "name": "RestrictImplicitTextCollection",
+      "type": "DWord",
+      "value": 1,
+      "description": "Disable implicit typing personalization data collection"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Personalization\\Settings",
+      "name": "AcceptedPrivacyPolicy",
+      "type": "DWord",
+      "value": 0,
+      "description": "Opt out of inking and typing personalization privacy policy"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Windows\\SettingSync",
+      "name": "DisableSettingSync",
+      "type": "DWord",
+      "value": 2,
+      "description": "Disable Microsoft account settings synchronization"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Windows\\SettingSync",
+      "name": "DisableSettingSyncUserOverride",
+      "type": "DWord",
+      "value": 1,
+      "description": "Prevent override of disabled Microsoft settings sync"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\SmartActionPlatform\\SmartClipboard",
+      "name": "Disabled",
+      "type": "DWord",
+      "value": 1,
+      "description": "Disable Suggested Actions popup when copying dates or phone numbers"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Edge",
+      "name": "StartupBoostEnabled",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable Edge Startup Boost if Edge is ever reinstalled"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Edge",
+      "name": "BackgroundModeEnabled",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable Edge background apps if Edge is ever reinstalled"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Edge",
+      "name": "EdgeShoppingAssistantEnabled",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable Edge Shopping Assistant"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Edge",
+      "name": "ShowMicrosoftRewards",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable Microsoft Rewards promotions in Edge"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Windows\\PreviewBuilds",
+      "name": "AllowBuildPreview",
+      "type": "DWord",
+      "value": 0,
+      "description": "Block Windows Insider preview nags in Settings"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\BackgroundAccessApplications",
+      "name": "GlobalUserDisabled",
+      "type": "DWord",
+      "value": 1,
+      "description": "Disable UWP background apps by default (user can re-enable per app)"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "ShowCopilotButton",
+      "type": "DWord",
+      "value": 0,
+      "description": "Hide Copilot button on taskbar"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced",
+      "name": "TaskbarMn",
+      "type": "DWord",
+      "value": 0,
+      "description": "Hide Chat icon on taskbar"
     }
   ],
   "offline_installers": [
@@ -562,9 +894,28 @@
       "args": "/S"
     }
   ],
-  "winget_packages": [
-    "7zip.7zip",
-    "Microsoft.VCRedist.2015+.x64",
-    "Mozilla.Firefox"
+  "winget_packages": [],
+  "plugins": [
+    {
+      "id": "remove-edge",
+      "name": "Remove Microsoft Edge (ShadowWhisperer, preserves WebView2)",
+      "enabled": true,
+      "type": "bat",
+      "filename": "Edge.bat",
+      "url": "https://raw.githubusercontent.com/ShadowWhisperer/Remove-MS-Edge/main/Batch/Edge.bat",
+      "args": "-auto",
+      "files": [
+        {
+          "filename": "setup.x64.exe",
+          "url": "https://raw.githubusercontent.com/ShadowWhisperer/Remove-MS-Edge/main/_Source/setup.x64.exe",
+          "sha256": "0950336e0d633eb645e0cf66780d2102a182caa184264d4f62146fe229f636e7"
+        },
+        {
+          "filename": "System.Data.SQLite.x64.dll",
+          "url": "https://raw.githubusercontent.com/ShadowWhisperer/Remove-MS-Edge/main/_Source/System.Data.SQLite.x64.dll",
+          "sha256": "1b3742c5bd1b3051ae396c6e62d1037565ca0cbbedb35b460f7d10a70c30376f"
+        }
+      ]
+    }
   ]
 }

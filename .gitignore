@@ -28,10 +28,13 @@ drivers/**/*.cat
 drivers/**/*.dll
 !drivers/**/README.txt
 
-# Offline app installers (keep directory README.txt)
+# Offline app installers & downloaded plugin caches (keep directory README.txt)
 installers/*.exe
 installers/*.msi
 installers/*.msix
 installers/*.msixbundle
 installers/*.zip
+installers/**/*.part
+installers/plugins/
+installers/_winget_cache/
 !installers/README.txt
