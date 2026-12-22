@@ -284,8 +284,16 @@ function Invoke-OfflineRegistryTweaks {
                 }
 
                 $regValueName = $tweak.name
-                Set-ItemProperty -LiteralPath $fullKeyPath -Name $regValueName -Value $tweak.value -Type $tweak.type -Force -ErrorAction Stop
-                Write-Output "[Registry] Set $mountKey\$($tweak.path)\$regValueName = $($tweak.value) ($($tweak.type))"
+                try {
+                    Set-ItemProperty -LiteralPath $fullKeyPath -Name $regValueName -Value $tweak.value -Type $tweak.type -Force -ErrorAction Stop
+                    Write-Output "[Registry] Set $mountKey\$($tweak.path)\$regValueName = $($tweak.value) ($($tweak.type))"
+                } catch {
+                    if ($onlyIfExists -or ($_.Exception -is [System.UnauthorizedAccessException]) -or ($_.Exception.Message -match 'Requested registry access is not allowed')) {
+                        Write-Warning "[Registry] Skip (ACL protected): $mountKey\$($tweak.path)\$regValueName"
+                    } else {
+                        throw
+                    }
+                }
             }
         } finally {
             Write-Output "[Registry] Unloading hive $mountKey"
