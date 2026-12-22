@@ -322,9 +322,21 @@ function Invoke-RobocopyWithProgress {
     } catch {}
     $totalGB = if ($totalBytes -gt 0) { [math]::Round(($totalBytes / 1GB), 2) } else { 0 }
 
+    # Avoid Win32 trailing backslash escaping the closing quote (e.g. "D:\" -> "D:\.")
+    $safeSrc = if ($SourceDir -match '^[A-Za-z]:\\?$') {
+        $SourceDir.TrimEnd('\') + '\.'
+    } else {
+        $SourceDir.TrimEnd('\')
+    }
+    $safeDst = if ($DestDir -match '^[A-Za-z]:\\?$') {
+        $DestDir.TrimEnd('\') + '\.'
+    } else {
+        $DestDir.TrimEnd('\')
+    }
+
     $psi = [System.Diagnostics.ProcessStartInfo]::new()
     $psi.FileName = "robocopy.exe"
-    $psi.Arguments = "`"$SourceDir`" `"$DestDir`" /E /NFL /NDL /NJH /NJS /NP /R:2 /W:2"
+    $psi.Arguments = "`"$safeSrc`" `"$safeDst`" /E /NFL /NDL /NJH /NJS /NP /R:2 /W:2"
     $psi.UseShellExecute = $false
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
