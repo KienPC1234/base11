@@ -106,6 +106,11 @@ function Invoke-BuildIso {
     Write-Output '[ISO] Staging post-install.ps1 and packages.json into $OEM$\$1\Base11...'
     Copy-Item -LiteralPath $postInstallSrc -Destination (Join-Path $oemBase11Dir "post-install.ps1") -Force
 
+    $wallpaperCsSrc = Join-Path $Context.RepoRoot "src\native\Wallpaper.cs"
+    if (Test-Path -LiteralPath $wallpaperCsSrc -PathType Leaf) {
+        Copy-Item -LiteralPath $wallpaperCsSrc -Destination (Join-Path $oemBase11Dir "Wallpaper.cs") -Force
+    }
+
     $benchmarkSrc = Join-Path $Context.RepoRoot "scripts\Benchmark-Base11.ps1"
     if (Test-Path -LiteralPath $benchmarkSrc -PathType Leaf) {
         Copy-Item -LiteralPath $benchmarkSrc -Destination (Join-Path $oemBase11Dir "Benchmark-Base11.ps1") -Force

@@ -191,20 +191,20 @@ function Set-DesktopWallpaperNow {
     }
 
     if (-not ("Base11Native.Wallpaper" -as [type])) {
-        Add-Type -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
-namespace Base11Native {
-    public static class Wallpaper {
-        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        public static extern int SystemParametersInfo(int uAction, int uParam, string lpvParam, int fuWinIni);
-    }
-}
-"@ -ErrorAction Stop
+        $wallpaperCs = @(
+            (Join-Path $BaseDir "Wallpaper.cs"),
+            (Join-Path (Split-Path -Path $PSScriptRoot -Parent) "src\native\Wallpaper.cs")
+        ) | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+
+        if ([string]::IsNullOrWhiteSpace($wallpaperCs)) {
+            Write-Log -Message "Native helper Wallpaper.cs not found; registry wallpaper synced for next logon." -Level "WARN"
+            return
+        }
+        Add-Type -Path $wallpaperCs -ErrorAction Stop
     }
 
-    $res = [Base11Native.Wallpaper]::SystemParametersInfo(20, 0, $wpPath, 3)
-    if ($res -ne 0) {
+    $applied = [Base11Native.Wallpaper]::Apply($wpPath)
+    if ($applied) {
         Write-Log -Message "Wallpaper applied immediately: $wpPath" -Level "OK"
     } else {
         Write-Log -Message "SystemParametersInfo returned 0 for $wpPath" -Level "WARN"
