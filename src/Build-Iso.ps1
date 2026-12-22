@@ -48,24 +48,22 @@ function Invoke-BuildIso {
     Write-Output "[ISO] Staging autounattend.xml to ISO root..."
     $autounattendDst = Join-Path $extractDir "autounattend.xml"
 
-    # Match EditionID and generic install key (does NOT activate Windows; only skips Product Key prompt)
-    $editionId = "Professional"
-    $genericKey = "VK7JG-NPHTM-C97JM-9MPGT-3V66T"
-    if ($Context.Edition -match "Pro for Workstations") {
-        $editionId = "ProfessionalWorkstation"
-        $genericKey = "DXG7C-N36C4-C4HTG-X4T3X-2YV77"
-    } elseif ($Context.Edition -match "Enterprise") {
-        $editionId = "Enterprise"
-        $genericKey = "NPPR9-FWDCX-D2C8J-H872K-2YT43"
-    } elseif ($Context.Edition -match "Education") {
-        $editionId = "Education"
-        $genericKey = "NW6C2-QMPVW-D7KKK-3GKT6-VCFB2"
-    } elseif ($Context.Edition -match "Home") {
-        $editionId = "Core"
-        $genericKey = "YTMG3-N6DKC-DKB77-7M9GH-8HVX7"
-    } elseif ($Context.Edition -notmatch "Pro") {
-        $editionId = ""
-        $genericKey = ""
+    # Lookup EditionID and official generic install key from profiles/editions.json
+    # (does NOT activate Windows; only selects edition and skips Product Key prompt)
+    $editionId = ""
+    $genericKey = ""
+    $editionsFile = Join-Path $Context.RepoRoot "profiles\editions.json"
+    if (Test-Path -LiteralPath $editionsFile -PathType Leaf) {
+        $edCfg = Get-Content -LiteralPath $editionsFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        $matchedEd = @($edCfg.editions) | Where-Object { $_.name -ieq $Context.Edition } | Select-Object -First 1
+        if ($null -ne $matchedEd) {
+            $editionId = [string]$matchedEd.edition_id
+            $genericKey = [string]$matchedEd.generic_key
+        }
+    }
+    if ([string]::IsNullOrWhiteSpace($editionId) -and $Context.Edition -ieq "Windows 11 Pro") {
+        $editionId = "Professional"
+        $genericKey = "VK7JG-NPHTM-C97JM-9MPGT-3V66T"
     }
 
     [xml]$unattendXml = Get-Content -LiteralPath $autounattendSrc -Raw -Encoding UTF8

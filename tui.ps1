@@ -108,7 +108,7 @@ function Write-Banner {
     Write-Host ""
 
     if ($ActiveStep -gt 0) {
-        $steps = @("ISO", "Profile", "Packages", "Options", "Confirm")
+        $steps = @("ISO", "Edition", "Profile", "Packages", "Options", "Confirm")
         $crumb = for ($i = 0; $i -lt $steps.Count; $i++) {
             $num = $i + 1
             if ($num -eq $ActiveStep) {
@@ -164,7 +164,7 @@ function Select-IsoFilePath {
 
     while ($true) {
         Write-Banner -IsAdmin $IsAdmin -OscdimgPath $OscdimgPath -ActiveStep 1
-        Write-SectionHeader -Title "Select Source Windows 11 26H2 ISO" -RightNote "Step 1/5"
+        Write-SectionHeader -Title "Select Source Windows 11 26H2 ISO" -RightNote "Step 1/6"
         Write-Host ""
 
         for ($i = 0; $i -lt $options.Count; $i++) {
@@ -218,6 +218,54 @@ function Select-IsoFilePath {
     }
 }
 
+function Select-EditionMenu {
+    param(
+        [Parameter(Mandatory = $true)][bool]$IsAdmin,
+        [AllowNull()][string]$OscdimgPath,
+        [Parameter(Mandatory = $true)][string]$ProfilesDir
+    )
+
+    $editionsFile = Join-Path $ProfilesDir "editions.json"
+    $editions = @()
+    if (Test-Path -LiteralPath $editionsFile -PathType Leaf) {
+        $edCfg = Get-Content -LiteralPath $editionsFile -Raw -Encoding UTF8 | ConvertFrom-Json
+        $editions = @($edCfg.editions)
+    }
+    if ($editions.Count -eq 0) {
+        return "Windows 11 Pro"
+    }
+
+    $cursor = 0
+    while ($true) {
+        Write-Banner -IsAdmin $IsAdmin -OscdimgPath $OscdimgPath -ActiveStep 2
+        Write-SectionHeader -Title "Select Windows 11 Edition (Generic Install Key)" -RightNote "Step 2/6"
+        Write-Host ""
+
+        for ($i = 0; $i -lt $editions.Count; $i++) {
+            $ed = $editions[$i]
+            if ($i -eq $cursor) {
+                Write-Host ("   ${AnsiInverse} $G_PTR {0,-34} {1,-24} ${AnsiReset}" -f $ed.name, $ed.edition_id)
+            } else {
+                Write-Host ("     {0,-34} ${AnsiDim}{1}${AnsiReset}" -f $ed.name, $ed.edition_id)
+            }
+        }
+        Write-Host ""
+        Write-Host ("     ${AnsiDim}Info: {0}${AnsiReset}" -f (Format-Truncate ([string]$editions[$cursor].description) 62))
+        Write-Host ("     ${AnsiDim}Key : {0} (install-only, does not activate)${AnsiReset}" -f [string]$editions[$cursor].generic_key)
+        Write-Host ""
+        Write-SectionFooter
+
+        Write-KeyHints -Text "[$G_UP/$G_DN] Move   $G_BULL   [Enter] Select   $G_BULL   [Esc] Cancel"
+        $key = [Console]::ReadKey($true)
+        switch ($key.Key) {
+            ([ConsoleKey]::UpArrow)   { $cursor = if ($cursor -le 0) { $editions.Count - 1 } else { $cursor - 1 } }
+            ([ConsoleKey]::DownArrow) { $cursor = if ($cursor -ge ($editions.Count - 1)) { 0 } else { $cursor + 1 } }
+            ([ConsoleKey]::Enter)     { return [string]$editions[$cursor].name }
+            ([ConsoleKey]::Escape)    { return $null }
+        }
+    }
+}
+
 function Select-ProfileMenu {
     param(
         [Parameter(Mandatory = $true)][bool]$IsAdmin,
@@ -225,7 +273,7 @@ function Select-ProfileMenu {
         [Parameter(Mandatory = $true)][string]$ProfilesDir
     )
 
-    $profileFiles = @(Get-ChildItem -LiteralPath $ProfilesDir -Filter "*.json" | Sort-Object Name)
+    $profileFiles = @(Get-ChildItem -LiteralPath $ProfilesDir -Filter "*.json" | Where-Object { $_.Name -ine "editions.json" } | Sort-Object Name)
     if ($profileFiles.Count -eq 0) {
         throw "No profile JSON files found in '$ProfilesDir'."
     }
@@ -264,8 +312,8 @@ function Select-ProfileMenu {
 
     $cursor = 0
     while ($true) {
-        Write-Banner -IsAdmin $IsAdmin -OscdimgPath $OscdimgPath -ActiveStep 2
-        Write-SectionHeader -Title "Choose Build Profile" -RightNote "Step 2/5"
+        Write-Banner -IsAdmin $IsAdmin -OscdimgPath $OscdimgPath -ActiveStep 3
+        Write-SectionHeader -Title "Choose Build Profile" -RightNote "Step 3/6"
         Write-Host ""
 
         for ($i = 0; $i -lt $items.Count; $i++) {
@@ -343,7 +391,7 @@ function Select-WingetPackages {
     $cursor = 0
     while ($true) {
         $selectedCount = @($checked | Where-Object { $_ }).Count
-        Write-Banner -IsAdmin $IsAdmin -OscdimgPath $OscdimgPath -ActiveStep 3
+        Write-Banner -IsAdmin $IsAdmin -OscdimgPath $OscdimgPath -ActiveStep 4
         Write-SectionHeader -Title "Customize Winget Packages" -RightNote "$selectedCount/$($packages.Count) selected"
         Write-Host ""
 
@@ -395,8 +443,8 @@ function Select-BuildOptions {
     $cursor = 0
 
     while ($true) {
-        Write-Banner -IsAdmin $IsAdmin -OscdimgPath $OscdimgPath -ActiveStep 4
-        Write-SectionHeader -Title "Execution Mode & Compression" -RightNote "Step 4/5"
+        Write-Banner -IsAdmin $IsAdmin -OscdimgPath $OscdimgPath -ActiveStep 5
+        Write-SectionHeader -Title "Execution Mode & Compression" -RightNote "Step 5/6"
         Write-Host ""
 
         for ($i = 0; $i -lt $modeOptions.Count; $i++) {
@@ -484,6 +532,9 @@ function Invoke-Tui {
         $isoPath = Select-IsoFilePath -IsAdmin $isAdmin -OscdimgPath $oscdimgPath
         if ([string]::IsNullOrWhiteSpace($isoPath)) { return 0 }
 
+        $selectedEdition = Select-EditionMenu -IsAdmin $isAdmin -OscdimgPath $oscdimgPath -ProfilesDir $profilesDir
+        if ([string]::IsNullOrWhiteSpace($selectedEdition)) { return 0 }
+
         $profileSelection = Select-ProfileMenu -IsAdmin $isAdmin -OscdimgPath $oscdimgPath -ProfilesDir $profilesDir
         if ($null -eq $profileSelection) { return 0 }
         $mergedProfile = $profileSelection.Merged
@@ -511,11 +562,12 @@ function Invoke-Tui {
         $outputPath = Join-Path $PSScriptRoot ("output\Base11_26H2_{0}.iso" -f $mergedProfile.name)
 
         $boxBar = $G_SH * 68
-        Write-Banner -IsAdmin $isAdmin -OscdimgPath $oscdimgPath -ActiveStep 5
+        Write-Banner -IsAdmin $isAdmin -OscdimgPath $oscdimgPath -ActiveStep 6
         Write-Host "  ${AnsiWhite}${AnsiBold}Confirm Build Configuration${AnsiReset}"
         Write-Host ""
         Write-Host "  $G_STL$boxBar$G_STR" -ForegroundColor DarkGray
         Write-Host ("  $G_SV  Source ISO   : {0,-50} $G_SV" -f (Format-Truncate ([System.IO.Path]::GetFileName($isoPath)) 50))
+        Write-Host ("  $G_SV  Edition      : {0,-50} $G_SV" -f (Format-Truncate $selectedEdition 50))
         Write-Host ("  $G_SV  Profile      : {0,-50} $G_SV" -f (Format-Truncate "$($mergedProfile.name) ($($mergedProfile.chain -join ' -> '))" 50))
         Write-Host ("  $G_SV  Mode         : {0,-50} $G_SV" -f (Format-Truncate "$($opts.Mode) / $(if ($opts.UseEsd) { 'ESD recovery' } else { 'WIM standard' })" 50))
         Write-Host ("  $G_SV  Winget Apps  : {0,-50} $G_SV" -f (Format-Truncate "$($pkgResult.SelectedPackages.Count) selected$(if ($pkgResult.Changed) { ' (custom)' } else { ' (profile default)' })" 50))
@@ -533,6 +585,7 @@ function Invoke-Tui {
         $buildArgs = @{
             IsoPath    = $isoPath
             Profile    = $mergedProfile.name
+            Edition    = $selectedEdition
             WorkDir    = $WorkDir
             OutputPath = $outputPath
         }

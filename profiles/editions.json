@@ -1,0 +1,53 @@
+{
+  "note": "Official Microsoft generic retail install keys. These keys ONLY select the target edition and skip the Setup Product Key screen; they do NOT activate Windows.",
+  "editions": [
+    {
+      "name": "Windows 11 Pro",
+      "edition_id": "Professional",
+      "generic_key": "VK7JG-NPHTM-C97JM-9MPGT-3V66T",
+      "description": "Standard professional workstation (recommended for Dev/Tech)"
+    },
+    {
+      "name": "Windows 11 Pro for Workstations",
+      "edition_id": "ProfessionalWorkstation",
+      "generic_key": "DXG7C-N36C4-C4HTG-X4T3X-2YV77",
+      "description": "High-end hardware support (ReFS, persistent memory, SMB Direct)"
+    },
+    {
+      "name": "Windows 11 Pro Education",
+      "edition_id": "ProfessionalEducation",
+      "generic_key": "8PTT6-RNW4C-6V7J2-C2D3X-MHBPB",
+      "description": "Pro edition with education defaults and reduced consumer suggestions"
+    },
+    {
+      "name": "Windows 11 Home",
+      "edition_id": "Core",
+      "generic_key": "YTMG3-N6DKC-DKB77-7M9GH-8HVX7",
+      "description": "Standard consumer Home edition"
+    },
+    {
+      "name": "Windows 11 Home Single Language",
+      "edition_id": "CoreSingleLanguage",
+      "generic_key": "BT79Q-G7N6G-PGBYW-4YWX6-6F4BT",
+      "description": "Single-language OEM Home edition"
+    },
+    {
+      "name": "Windows 11 Education",
+      "edition_id": "Education",
+      "generic_key": "YNMGQ-8RYV3-4PGQ3-C8XTP-7CFBY",
+      "description": "Enterprise-grade feature set for academic devices"
+    },
+    {
+      "name": "Windows 11 Enterprise",
+      "edition_id": "Enterprise",
+      "generic_key": "XGVPP-NMH47-7TTHJ-W3FW7-8HV2C",
+      "description": "Volume/Enterprise edition (requires Enterprise/VL ISO)"
+    },
+    {
+      "name": "Windows 11 IoT Enterprise",
+      "edition_id": "IoTEnterprise",
+      "generic_key": "XQQYW-NFFMW-XJPBH-K8732-CKFF6",
+      "description": "Minimal IoT Enterprise edition (requires IoT/Enterprise ISO)"
+    }
+  ]
+}
