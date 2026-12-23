@@ -122,12 +122,28 @@
       "description": "Show hidden files, folders, and drives in File Explorer"
     },
     {
-      "hive": "DEFAULT",
-      "path": "Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32",
-      "name": "(Default)",
+      "hive": "SOFTWARE",
+      "path": "Microsoft\\Active Setup\\Installed Components\\Base11ClassicContextMenu",
+      "name": "IsInstalled",
+      "type": "DWord",
+      "value": 1,
+      "description": "Mark Active Setup component as installed"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Microsoft\\Active Setup\\Installed Components\\Base11ClassicContextMenu",
+      "name": "Version",
       "type": "String",
-      "value": "",
-      "description": "Restore Windows 10 classic single-tier context menu"
+      "value": "1,0,0,0",
+      "description": "Active Setup version marker so classic context menu applies once per new user before Explorer starts"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Microsoft\\Active Setup\\Installed Components\\Base11ClassicContextMenu",
+      "name": "StubPath",
+      "type": "String",
+      "value": "reg.exe add \"HKCU\\Software\\Classes\\CLSID\\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\\InprocServer32\" /f /ve",
+      "description": "Write Windows 10 classic single-tier context menu CLSID into live UsrClass.dat before Explorer initializes"
     },
     {
       "hive": "DEFAULT",
@@ -879,6 +895,182 @@
       "type": "DWord",
       "value": 0,
       "description": "Hide Chat icon on taskbar"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Windows\\System",
+      "name": "EnableCdp",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable Connected Devices Platform (Cross-Device Resume host)"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Microsoft\\PolicyManager\\default\\Connectivity\\DisableCrossDeviceResume",
+      "name": "value",
+      "type": "DWord",
+      "value": 1,
+      "description": "Disable Windows 11 Cross-Device Resume via PolicyManager"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\CrossDeviceResume\\Configuration",
+      "name": "IsResumeAllowed",
+      "type": "DWord",
+      "value": 0,
+      "description": "Disable Apps -> Resume toggle for new user accounts"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Advanced\\TaskbarDeveloperSettings",
+      "name": "TaskbarEndTask",
+      "type": "DWord",
+      "value": 1,
+      "description": "Enable native End Task option when right-clicking taskbar app icons"
+    },
+    {
+      "hive": "SYSTEM",
+      "path": "ControlSet001\\Control\\FileSystem",
+      "name": "LongPathsEnabled",
+      "type": "DWord",
+      "value": 1,
+      "description": "Enable NTFS Win32 long path support (>260 characters)"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Classes\\*\\shell\\Base11TakeOwnership",
+      "name": "(Default)",
+      "type": "String",
+      "value": "Take Ownership",
+      "description": "Add Take Ownership option to file context menu"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Classes\\*\\shell\\Base11TakeOwnership",
+      "name": "HasLUAShield",
+      "type": "String",
+      "value": "",
+      "description": "Display UAC shield icon on Take Ownership file menu"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Classes\\*\\shell\\Base11TakeOwnership",
+      "name": "NoWorkingDirectory",
+      "type": "String",
+      "value": "",
+      "description": "Prevent Take Ownership from locking file parent directory"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Classes\\*\\shell\\Base11TakeOwnership\\command",
+      "name": "(Default)",
+      "type": "String",
+      "value": "powershell.exe -NoProfile -WindowStyle Hidden -Command \"Start-Process cmd.exe -Verb RunAs -ArgumentList '/c takeown /f \\\"%1\\\" && icacls \\\"%1\\\" /grant *S-1-5-32-544:F /c /l'\"",
+      "description": "Locale-independent Take Ownership command for files (Administrators SID)"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Classes\\Directory\\shell\\Base11TakeOwnership",
+      "name": "(Default)",
+      "type": "String",
+      "value": "Take Ownership",
+      "description": "Add Take Ownership option to folder context menu"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Classes\\Directory\\shell\\Base11TakeOwnership",
+      "name": "HasLUAShield",
+      "type": "String",
+      "value": "",
+      "description": "Display UAC shield icon on Take Ownership folder menu"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Classes\\Directory\\shell\\Base11TakeOwnership",
+      "name": "NoWorkingDirectory",
+      "type": "String",
+      "value": "",
+      "description": "Prevent Take Ownership from locking target folder"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Classes\\Directory\\shell\\Base11TakeOwnership\\command",
+      "name": "(Default)",
+      "type": "String",
+      "value": "powershell.exe -NoProfile -WindowStyle Hidden -Command \"Start-Process cmd.exe -Verb RunAs -ArgumentList '/c takeown /f \\\"%1\\\" /r /d y && icacls \\\"%1\\\" /grant *S-1-5-32-544:F /t /c /l /q'\"",
+      "description": "Locale-independent recursive Take Ownership command for folders (Administrators SID)"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Software\\Microsoft\\Clipboard",
+      "name": "EnableClipboardHistory",
+      "type": "DWord",
+      "value": 1,
+      "description": "Enable Win+V Clipboard History by default"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Policies\\Microsoft\\Windows\\Explorer",
+      "name": "NoNewAppAlert",
+      "type": "DWord",
+      "value": 1,
+      "description": "Disable 'You have new apps that can open this type of file' notification spam"
+    },
+    {
+      "hive": "SOFTWARE",
+      "path": "Microsoft\\Windows\\CurrentVersion\\Policies\\System",
+      "name": "VerboseStatus",
+      "type": "DWord",
+      "value": 1,
+      "description": "Show detailed Windows logon and shutdown status messages"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Control Panel\\Accessibility\\StickyKeys",
+      "name": "Flags",
+      "type": "String",
+      "value": "506",
+      "description": "Disable Sticky Keys 5x Shift shortcut popup"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Control Panel\\Accessibility\\ToggleKeys",
+      "name": "Flags",
+      "type": "String",
+      "value": "58",
+      "description": "Disable Toggle Keys shortcut popup"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Control Panel\\Accessibility\\Keyboard Response",
+      "name": "Flags",
+      "type": "String",
+      "value": "122",
+      "description": "Disable Filter Keys shortcut popup"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Control Panel\\Desktop",
+      "name": "HungAppTimeout",
+      "type": "String",
+      "value": "2000",
+      "description": "Reduce hung application timeout to 2 seconds"
+    },
+    {
+      "hive": "DEFAULT",
+      "path": "Control Panel\\Desktop",
+      "name": "WaitToKillAppTimeout",
+      "type": "String",
+      "value": "3000",
+      "description": "Reduce app shutdown wait timeout to 3 seconds"
+    },
+    {
+      "hive": "SYSTEM",
+      "path": "ControlSet001\\Control",
+      "name": "WaitToKillServiceTimeout",
+      "type": "String",
+      "value": "3000",
+      "description": "Reduce service shutdown wait timeout to 3 seconds"
     }
   ],
   "offline_installers": [

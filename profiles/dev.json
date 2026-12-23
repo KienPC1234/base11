@@ -11,14 +11,6 @@
   ],
   "registry_tweaks": [
     {
-      "hive": "SYSTEM",
-      "path": "ControlSet001\\Control\\FileSystem",
-      "name": "LongPathsEnabled",
-      "type": "DWord",
-      "value": 1,
-      "description": "Enable NTFS Win32 long path support (>260 characters)"
-    },
-    {
       "hive": "SOFTWARE",
       "path": "Microsoft\\Windows\\CurrentVersion\\AppModelUnlock",
       "name": "AllowDevelopmentWithoutDevLicense",
