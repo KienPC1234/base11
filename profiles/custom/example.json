@@ -3,7 +3,7 @@
   "extends": "dev",
   "description": "Minimal shareable addon: inherits dev, adds Neovim/Obsidian, drops Docker, and keeps Xbox apps.",
   "branding": {
-    "oem_model": "Base11 26H2 - Custom Edition"
+    "oem_model": "Base11 {VERSION} - Custom Edition"
   },
   "exclude_appx": [
     "Microsoft.GamingApp",

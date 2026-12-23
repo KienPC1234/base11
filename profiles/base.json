@@ -1,12 +1,14 @@
 {
   "name": "base",
   "description": "Shared baseline removing consumer bloatware, blocking AI/telemetry/ads, disabling safe unused services, and preserving core OS components.",
+  "remove_onedrive": true,
+  "auto_launch_installer": true,
   "branding": {
     "enabled": true,
     "dark_mode": true,
     "clean_taskbar": true,
     "oem_manufacturer": "Base11 Project",
-    "oem_model": "Base11 26H2 - Base Edition",
+    "oem_model": "Base11 {VERSION} - Base Edition",
     "oem_support_url": "https://github.com/KienPC1234/base11",
     "oem_support_hours": "Open Source Community",
     "wallpaper_file": "assets/wallpaper.png",
@@ -48,17 +50,25 @@
     "Microsoft.BingSports",
     "Microsoft.WindowsCommunicationsApps",
     "Microsoft.Edge.GameAssist",
-    "Microsoft.StartExperiencesApp"
+    "Microsoft.StartExperiencesApp",
+    "MicrosoftCorporationII.MicrosoftFamily",
+    "Microsoft.MicrosoftStickyNotes",
+    "Microsoft.Windows.Photos",
+    "Microsoft.WindowsSoundRecorder"
   ],
   "enable_features": [],
   "disable_features": [
-    "Recall"
+    "Recall",
+    "WorkFolders-Client",
+    "Printing-XPSServices-Features"
   ],
   "remove_capabilities": [
     "App.StepsRecorder~~~~0.0.1.0",
     "App.Support.QuickAssist~~~~0.0.1.0",
     "Browser.InternetExplorer~~~~0.0.11.0",
-    "MathRecognizer~~~~0.0.1.0"
+    "MathRecognizer~~~~0.0.1.0",
+    "Microsoft.Wallpapers.Extended~~~~0.0.1.0",
+    "Print.Fax.Scan~~~~0.0.1.0"
   ],
   "disable_services": [
     "DiagTrack",
@@ -876,21 +886,21 @@
       "name": "7-Zip x64",
       "winget_id": "7zip.7zip",
       "filename": "7z-x64.msi",
-      "url": "https://www.7-zip.org/a/7z2409-x64.msi",
+      "url": "winget://7zip.7zip",
       "args": "/qn /norestart"
     },
     {
       "name": "Visual C++ 2015-2022 Redistributable x64",
       "winget_id": "Microsoft.VCRedist.2015+.x64",
       "filename": "vc_redist.x64.exe",
-      "url": "https://aka.ms/vs/17/release/vc_redist.x64.exe",
+      "url": "winget://Microsoft.VCRedist.2015+.x64",
       "args": "/install /quiet /norestart"
     },
     {
       "name": "Mozilla Firefox x64",
       "winget_id": "Mozilla.Firefox",
       "filename": "Firefox-Setup-x64.exe",
-      "url": "https://download.mozilla.org/?product=firefox-latest-ssl&os=win64&lang=en-US",
+      "url": "winget://Mozilla.Firefox",
       "args": "/S"
     }
   ],
@@ -898,13 +908,17 @@
   "plugins": [
     {
       "id": "remove-edge",
-      "name": "Remove Microsoft Edge (ShadowWhisperer, preserves WebView2)",
+      "name": "Remove Microsoft Edge (C# module + ShadowWhisperer, preserves WebView2)",
       "enabled": true,
-      "type": "bat",
-      "filename": "Edge.bat",
-      "url": "https://raw.githubusercontent.com/ShadowWhisperer/Remove-MS-Edge/main/Batch/Edge.bat",
+      "type": "cs",
+      "filename": "RemoveEdge.cs",
+      "offline_args": "--offline \"{MOUNT}\"",
       "args": "-auto",
       "files": [
+        {
+          "filename": "Edge.bat",
+          "url": "https://raw.githubusercontent.com/ShadowWhisperer/Remove-MS-Edge/main/Batch/Edge.bat"
+        },
         {
           "filename": "setup.x64.exe",
           "url": "https://raw.githubusercontent.com/ShadowWhisperer/Remove-MS-Edge/main/_Source/setup.x64.exe",
@@ -914,6 +928,19 @@
           "filename": "System.Data.SQLite.x64.dll",
           "url": "https://raw.githubusercontent.com/ShadowWhisperer/Remove-MS-Edge/main/_Source/System.Data.SQLite.x64.dll",
           "sha256": "1b3742c5bd1b3051ae396c6e62d1037565ca0cbbedb35b460f7d10a70c30376f"
+        }
+      ]
+    },
+    {
+      "id": "jpegview",
+      "name": "Install JPEGView x64 offline & assign all image extensions",
+      "enabled": true,
+      "type": "cs",
+      "filename": "InstallJpegView.cs",
+      "files": [
+        {
+          "filename": "JPEGView64.msi",
+          "url": "github-latest://sylikc/jpegview/JPEGView64_en-us_*.msi"
         }
       ]
     }

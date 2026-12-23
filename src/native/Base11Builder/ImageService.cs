@@ -649,12 +649,15 @@ namespace Base11.Builder
 
         public static void SafeCleanup(BuildContext ctx)
         {
-            Console.WriteLine("  [Cleanup] Running fail-safe cleanup...");
+            bool hadWork = ctx.LoadedHiveMountNames.Count > 0 || ctx.ImageMounted || ctx.BootImageMounted || ctx.SourceIsoMounted;
+            if (!hadWork) return;
+
+            ConsoleUi.WriteSubStep("·", ConsoleUi.Gray, "Fail-safe cleanup", "running");
             RegistryService.UnloadAllTrackedHives(ctx);
 
             if (ctx.ImageMounted && Directory.Exists(ctx.MountDir))
             {
-                Console.WriteLine("  [Cleanup] Discarding mounted offline image...");
+                ConsoleUi.WriteSubStep("·", ConsoleUi.Yellow, "Discarding mounted image", Path.GetFileName(ctx.MountDir));
                 ProcessHelper.Run("dism.exe", string.Format("/Unmount-Image /MountDir:\"{0}\" /Discard", ctx.MountDir), 300000);
                 ctx.ImageMounted = false;
             }
@@ -664,7 +667,7 @@ namespace Base11.Builder
                 ctx.BootImageMounted = false;
             }
             DismountIso(ctx);
-            Console.WriteLine("  [Cleanup] Fail-safe cleanup complete.");
+            ConsoleUi.WriteSubStep("✓", ConsoleUi.Green, "Fail-safe cleanup", "done");
         }
     }
 }

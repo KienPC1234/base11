@@ -37,6 +37,8 @@ Built-in profiles live in `profiles/` (`base.json`, `dev.json`, `tech.json`). Us
 | `description` | `string` | Short summary displayed in the TUI. |
 | `extends` | `string` | Parent profile name (`"base"`, `"dev"`, `"tech"`), relative/absolute `.json` path, or `"none"`. |
 | `branding` | `object` | OEM metadata, Dark Mode, Taskbar, Wallpaper, Lockscreen, and OEM Logo paths. |
+| `remove_onedrive` | `bool` | Remove offline `OneDriveSetup.exe` stubs and default Start shortcut (`true` by default; set `false` in a child profile to keep OneDrive). |
+| `auto_launch_installer` | `bool` | Automatically launch `Base11AppInstaller.exe` on first sign-in via `FirstLogonCommands` when online `winget_packages` exist (`true` by default; set `false` for manual Desktop launch only). |
 | `remove_appx` / `exclude_appx` | `string[]` | Substring patterns matched against provisioned Appx `PackageName` (`DISM /Remove-ProvisionedAppxPackage`). |
 | `enable_features` | `string[]` | Optional Feature names to enable (`DISM /Enable-Feature /All /NoRestart`), e.g. `Microsoft-Windows-Subsystem-Linux`. |
 | `disable_features` / `exclude_features` | `string[]` | Optional Feature names to remove (`DISM /Disable-Feature /Remove /NoRestart`), e.g. `Recall`. |
@@ -58,7 +60,7 @@ Create `profiles/custom/workstation.json`:
   "extends": "dev",
   "description": "Developer workstation: keeps Xbox Game Bar, drops Docker, adds Neovim and custom registry tweaks.",
   "branding": {
-    "oem_model": "Base11 26H2 - Workstation"
+    "oem_model": "Base11 {VERSION} - Workstation"
   },
   "exclude_appx": [
     "Microsoft.GamingApp",
@@ -117,11 +119,55 @@ Base11 supports multi-format plugins cached under `installers/plugins/<id>/` (gi
 
 | `type` | Supported `stage` | Execution Command |
 |---|---|---|
+| `cs` | `specialize` and/or `offline` | Auto-compiled by built-in `csc.exe` into `<name>.exe` at ISO build time, SHA-256 verified, and executed directly. Supports `offline_args` for dual-stage (`offline` + `specialize`) C# modules. |
 | `bat` / `cmd` | `specialize` or `offline` | `cmd.exe /c "<script>" <args>` (working directory set to the plugin folder). |
 | `ps1` | `specialize` or `offline` | `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<script>" <args>`. |
 | `reg` | `specialize` | `reg.exe import "<file.reg>"`. |
 | `msi` | `specialize` | `msiexec.exe /i "<file.msi>" <args>` (defaults to `/qn /norestart`). |
 | `exe` | `specialize` | Direct execution: `"<file.exe>" <args>`. |
+
+### Post-Run Verification (`verify` and C# Plugin SDK)
+
+- **Simple plugins (`bat`/`ps1`/`reg`/`msi`/`exe`):** Add an optional `"verify"` object with `"files_absent"` and/or `"files_present"` (supports environment variables like `%ProgramFiles(x86)%` and `*` wildcards). `Base11Provisioner` evaluates them automatically and logs `[OK]`/`[WARN]` to `C:\Base11\setup-complete.log`.
+- **Standardized C# Plugin SDK (`src/native/Common/PluginSdk.cs`):** Automatically linked into every `"type": "cs"` plugin by `csc.exe`. Inherit `Base11Plugin`, override any combination of `OnOffline(ctx)`, `OnSpecialize(ctx)`, and `OnVerify(ctx)`, and call `PluginRunner.Run(new MyPlugin(), args)` from `Main()`. Use `"references": ["System.Management.dll", ...]` in JSON to link additional `.NET Framework 4.8` assemblies.
+
+| `PluginContext` Member | Purpose |
+|---|---|
+| `ctx.Log.Ok / Info / Warn / Error` | Emits structured lines forwarded directly to `C:\Base11\setup-complete.log`. |
+| `ctx.Run(exe, args, timeoutMs)` | Runs a hidden subprocess in `ctx.PluginDir` and returns `ExitCode`, `StdOut`, `StdErr`. |
+| `ctx.PatchProtectedFile(path, fn)` | Backs up ACL, takes ownership, patches a `TrustedInstaller` file, and always restores ownership + ACL in `finally`. |
+| `ctx.MountPath(rel)` / `ctx.PluginFile(name)` | Resolves paths inside the mounted offline WIM (`--offline`) or the plugin folder. |
+| `ctx.PathExists / AssertFileAbsent / AssertFilePresent` | Supports `%ENV%` expansion and `*` wildcards for post-run assertions. |
+| `ctx.GetRegString / SetRegDWord / SetRegString` | Safe Registry read/write helpers. |
+
+Starter C# plugin template (`plugins/my-plugin/MyPlugin.cs`):
+
+```csharp
+using Base11.PluginSdk;
+
+internal sealed class MyPlugin : Base11Plugin
+{
+    public override int OnOffline(PluginContext ctx)
+    {
+        ctx.Log.Info("Mounted WIM at: " + ctx.MountDir);
+        return 0;
+    }
+
+    public override int OnSpecialize(PluginContext ctx)
+    {
+        ctx.Log.Ok("Applied custom guest logic.");
+        return 0;
+    }
+
+    public override int OnVerify(PluginContext ctx)
+    {
+        ctx.AssertFilePresent(@"%SystemRoot%\System32\cmd.exe", "cmd.exe OK", "cmd.exe missing");
+        return 0;
+    }
+
+    private static int Main(string[] args) { return PluginRunner.Run(new MyPlugin(), args); }
+}
+```
 
 ### Execution Stages (`stage`)
 
@@ -136,28 +182,47 @@ Base11 supports multi-format plugins cached under `installers/plugins/<id>/` (gi
 
 ### Plugin Sources (Remote URL or Local)
 
-- **Remote URL:** Provide `url` (and optionally a pinned `sha256`). The builder downloads missing files into `installers/plugins/<id>/` automatically.
+- **Remote URL:** Provide `url` (supports direct `https://...` or dynamic `github-latest://owner/repo/asset-*.msi` to always fetch the latest GitHub Release asset) and optionally a pinned `sha256`. The builder downloads missing files into `installers/plugins/<id>/` automatically.
 - **Local Files:** Place files in `plugins/<id>/<filename>` and omit `url`. The builder copies them into the cache and computes SHA-256 hashes during ISO staging.
 
-### Example: Remote Plugin with SHA-256 Pinned Dependencies
+### Example: C# Plugin Module (`plugins/remove-edge/RemoveEdge.cs`)
 
 ```json
 {
   "id": "remove-edge",
-  "name": "Remove Microsoft Edge (preserves WebView2)",
+  "name": "Remove Microsoft Edge (C# module + ShadowWhisperer, preserves WebView2)",
   "enabled": true,
-  "type": "bat",
-  "stage": "specialize",
-  "filename": "Edge.bat",
-  "url": "https://raw.githubusercontent.com/ShadowWhisperer/Remove-MS-Edge/main/Batch/Edge.bat",
+  "type": "cs",
+  "filename": "RemoveEdge.cs",
+  "offline_args": "--offline \"{MOUNT}\"",
   "args": "-auto",
   "files": [
+    {
+      "filename": "Edge.bat",
+      "url": "https://raw.githubusercontent.com/ShadowWhisperer/Remove-MS-Edge/main/Batch/Edge.bat"
+    },
     {
       "filename": "setup.x64.exe",
       "url": "https://raw.githubusercontent.com/ShadowWhisperer/Remove-MS-Edge/main/_Source/setup.x64.exe",
       "sha256": "0950336e0d633eb645e0cf66780d2102a182caa184264d4f62146fe229f636e7"
     }
   ]
+}
+```
+
+### Example: Simple Script Plugin with Declarative `verify`
+
+```json
+{
+  "id": "simple-cleanup",
+  "name": "Simple batch cleanup with automatic verification",
+  "enabled": true,
+  "type": "bat",
+  "filename": "cleanup.bat",
+  "verify": {
+    "files_absent": ["%ProgramFiles(x86)%\\Example\\bloat.exe"],
+    "files_present": ["%SystemRoot%\\System32\\cmd.exe"]
+  }
 }
 ```
 
@@ -193,15 +258,16 @@ Base11 supports multi-format plugins cached under `installers/plugins/<id>/` (gi
 ### Offline Installers (`offline_installers`)
 
 - `.msi` and `.exe` binaries are downloaded to `installers/`, validated by binary magic headers (`MZ` or OLE MSI compound header, rejecting HTML error pages), hashed into `checksums.sha256`, and staged into the ISO.
+- `url` supports direct `https://...`, `github-latest://owner/repo/asset-*.msi`, and **`winget://<PackageId>`** (or `winget://<PackageId>?type=wix`, which resolves the latest x64 `Installer Url` + official `Installer SHA256` via `winget show` and verifies the hash automatically). If `url` is omitted, `winget_id` is used automatically.
 - `Base11Provisioner.exe` enforces a strict manifest allowlist and SHA-256 verification before running any installer.
-- `WindowsTerminal.msixbundle` is provisioned directly into the offline WIM via `DISM /Add-ProvisionedAppxPackage /SkipLicense`.
+- Any `.msixbundle`, `.msix`, `.appxbundle`, or `.appx` entry in `offline_installers` (such as `WindowsTerminal.msixbundle`) is provisioned directly into the offline WIM via `DISM /Add-ProvisionedAppxPackage /SkipLicense`.
 
 ```json
 {
   "name": "7-Zip x64",
   "winget_id": "7zip.7zip",
   "filename": "7z-x64.msi",
-  "url": "https://www.7-zip.org/a/7z2409-x64.msi",
+  "url": "winget://7zip.7zip",
   "args": "/qn /norestart"
 }
 ```
@@ -223,7 +289,7 @@ Base11 supports multi-format plugins cached under `installers/plugins/<id>/` (gi
 | Builder / Guest Tool Icon | `assets/base11.ico` | Multi-resolution ICO (`16, 32, 48, 64, 256` px), embedded via `/win32icon:`. |
 | Default Theme | `templates/base11.theme` | ASCII `.theme` template; wallpaper filename is substituted automatically from `branding.wallpaper_file`. |
 
-Set `"branding": { "enabled": false }` in a profile to disable all branding overrides, or override individual file paths under `branding`.
+Set `"branding": { "enabled": false }` in a profile to disable all branding overrides, or override individual file paths under `branding`. Use `{VERSION}` in `oem_model` (or string registry values) to automatically inject the Windows `DisplayVersion` detected from the source WIM (e.g. `24H2`, `25H2`, `26H2`).
 
 ---
 
@@ -256,11 +322,13 @@ Extract driver packages containing `.inf`, `.sys`, and `.cat` files into subdire
 | Flag | Description |
 |---|---|
 | `--rebuild` | Force recompilation of `work\bin\Base11.exe` (`tui.bat` only; source edits already trigger automatic rebuilds). |
-| `--iso <path>` | Path to the source Windows 11 26H2 ISO. Launches the TUI if omitted. |
+| `--iso <path>` | Path to the source Windows 11 ISO. Launches the TUI if omitted. |
 | `--profile <name>` | Built-in profile name in `profiles/` (`base`, `dev`, `tech`). Default: `base`. |
 | `--profile-path <path>` | Path to any external or custom profile `.json` file. |
 | `--edition <name>` | Target edition inside WIM/ESD. Default: `Windows 11 Pro`. |
 | `--username <name>` | Create a Zero-OOBE Local Admin account with a blank password. |
+| `--computer-name <name>` | Set Windows `ComputerName` in `specialize` pass (NetBIOS, max 15 chars). |
+| `--timezone <tz>` | Windows TimeZone ID (e.g. `SE Asia Standard Time`), `auto` (host timezone, default), or `off`. |
 | `--offline` | Bundle verified offline installers from the profile into the ISO. |
 | `--esd` | Compress `install.wim` to `install.esd` (`/Compress:recovery`) for minimum ISO size. |
 | `--output <path>` | Output ISO file path (a matching `.sha256` file is written alongside). |
@@ -275,13 +343,13 @@ Extract driver packages containing `.inf`, `.sys`, and `.cat` files into subdire
 
 ```bat
 :: 1. Preview merged custom profile plan without modifying images
-.\tui.bat --iso "C:\ISO\Win11_26H2.iso" --profile-path "profiles\custom\workstation.json" --dry-run
+.\tui.bat --iso "C:\ISO\Win11.iso" --profile-path "profiles\custom\workstation.json" --dry-run
 
 :: 2. Build trimmed LZX-compressed base ISO with custom Zero-OOBE user and offline installers
-.\tui.bat --iso "C:\ISO\Win11_26H2.iso" --profile base --edition "Windows 11 Pro" --username Kien --offline
+.\tui.bat --iso "C:\ISO\Win11.iso" --profile base --edition "Windows 11 Pro" --username Kien --offline
 
 :: 3. Build compact ESD dev ISO
-.\tui.bat --iso "C:\ISO\Win11_26H2.iso" --profile dev --username Dev --offline --esd
+.\tui.bat --iso "C:\ISO\Win11.iso" --profile dev --username Dev --offline --esd
 ```
 
 ---

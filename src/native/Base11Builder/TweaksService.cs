@@ -20,8 +20,8 @@ namespace Base11.Builder
             // 1. Offline Appx removal
             RemoveProvisionedAppx(ctx, profile);
 
-            // 2. Offline Appx provisioning (ensure winget + WindowsTerminal offline)
-            ProvisionOfflineAppx(ctx);
+            // 2. Offline Appx provisioning (ensure winget + any .msixbundle/.appx offline installers)
+            ProvisionOfflineAppx(ctx, profile);
 
             // 3. Offline Optional Features (enable WSL/VMP, remove Recall)
             ConfigureOptionalFeatures(ctx, profile);
@@ -35,11 +35,11 @@ namespace Base11.Builder
             bool hasLogo;
             StageBrandingAssets(ctx, profile, out wallName, out lockName, out hasLogo);
 
-            // 4b. Enable native DMA Edge uninstall policy offline in install.wim so it is active before specialize boots
-            EnableOfflineEdgeUninstallPolicy(ctx);
-
-            // 4c. Remove bundled offline OneDriveSetup.exe installer stub (~100 MB) and default Start shortcut
-            RemoveOfflineOneDriveStub(ctx);
+            // 4b. Remove bundled offline OneDriveSetup.exe installer stub (~100 MB) if remove_onedrive is enabled
+            if (profile.RemoveOneDrive)
+            {
+                RemoveOfflineOneDriveStub(ctx);
+            }
 
             // 5. Offline Registry & Services
             RegistryService.ApplyOfflineRegistryTweaks(ctx, profile, wallName, lockName, hasLogo);
@@ -114,7 +114,7 @@ namespace Base11.Builder
             ConsoleUi.WriteProgressInline(string.Format("Removing Appx (removed={0}, skip={1})", removed, skipped), 100, sw.Elapsed, true, null);
         }
 
-        private static void ProvisionOfflineAppx(BuildContext ctx)
+        private static void ProvisionOfflineAppx(BuildContext ctx, MergedProfile profile)
         {
             List<string> installed = GetProvisionedPackageNames(ctx.MountDir);
             bool hasWinget = installed.Any(p => p.IndexOf("Microsoft.DesktopAppInstaller", StringComparison.OrdinalIgnoreCase) >= 0);
@@ -125,7 +125,7 @@ namespace Base11.Builder
             }
             else
             {
-                Console.WriteLine("  [Appx] Microsoft.DesktopAppInstaller missing; downloading VCLibs + winget for offline injection...");
+                ConsoleUi.WriteSubStep("·", ConsoleUi.Gray, "Offline winget missing", "downloading VCLibs + winget");
                 try
                 {
                     string cacheDir = Path.Combine(ctx.InstallersPath, "_winget_cache");
@@ -146,26 +146,37 @@ namespace Base11.Builder
                         "Provisioning winget offline");
                     if (addRes.ExitCode != 0)
                     {
-                        Console.WriteLine("  " + ConsoleUi.Style(ConsoleUi.Yellow, "[WARN]") + " Offline winget provisioning exited " + addRes.ExitCode);
+                        ConsoleUi.WriteSubStep("⚠", ConsoleUi.Yellow, "Offline winget warning", "exit " + addRes.ExitCode);
                     }
                 }
                 catch (Exception ex)
                 {
-                    Console.WriteLine("  " + ConsoleUi.Style(ConsoleUi.Yellow, "[WARN]") + " Could not provision winget offline: " + ex.Message);
+                    ConsoleUi.WriteSubStep("⚠", ConsoleUi.Yellow, "Offline winget failed", ex.Message);
                 }
             }
 
-            string wtBundle = Path.Combine(ctx.InstallersPath, "WindowsTerminal.msixbundle");
-            List<OfflineInstallerEntry> selectedOffline = ctx.CustomOfflineInstallers;
-            bool wantTerminal = selectedOffline == null || selectedOffline.Any(x => x.Filename != null && x.Filename.Equals("WindowsTerminal.msixbundle", StringComparison.OrdinalIgnoreCase));
-            if (wantTerminal && EnvironmentService.TestValidInstallerBinary(wtBundle))
+            List<OfflineInstallerEntry> offlineList = ctx.CustomOfflineInstallers ?? profile.OfflineInstallers;
+            if (offlineList != null)
             {
-                ProcessResult wtRes = ImageService.RunDismWithProgress(
-                    string.Format("/Image:\"{0}\" /Add-ProvisionedAppxPackage /PackagePath:\"{1}\" /SkipLicense", ctx.MountDir, wtBundle),
-                    "Provisioning Windows Terminal");
-                if (wtRes.ExitCode != 0)
+                var provisioned = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (OfflineInstallerEntry entry in offlineList)
                 {
-                    Console.WriteLine("  " + ConsoleUi.Style(ConsoleUi.Yellow, "[WARN]") + " Windows Terminal provisioning exited " + wtRes.ExitCode);
+                    if (entry == null || string.IsNullOrWhiteSpace(entry.Filename)) continue;
+                    string ext = Path.GetExtension(entry.Filename).ToLowerInvariant();
+                    if (ext != ".msixbundle" && ext != ".msix" && ext != ".appxbundle" && ext != ".appx") continue;
+                    if (!provisioned.Add(entry.Filename)) continue;
+
+                    string pkgPath = Path.Combine(ctx.InstallersPath, entry.Filename);
+                    if (!EnvironmentService.TestValidInstallerBinary(pkgPath)) continue;
+
+                    string label = "Provisioning " + (!string.IsNullOrWhiteSpace(entry.Name) ? entry.Name : Path.GetFileNameWithoutExtension(entry.Filename));
+                    ProcessResult pkgRes = ImageService.RunDismWithProgress(
+                        string.Format("/Image:\"{0}\" /Add-ProvisionedAppxPackage /PackagePath:\"{1}\" /SkipLicense", ctx.MountDir, pkgPath),
+                        label);
+                    if (pkgRes.ExitCode != 0)
+                    {
+                        ConsoleUi.WriteSubStep("⚠", ConsoleUi.Yellow, "Offline Appx warning", entry.Filename + " (exit " + pkgRes.ExitCode + ")");
+                    }
                 }
             }
         }
@@ -179,7 +190,7 @@ namespace Base11.Builder
                     "Enabling " + feat);
                 if (res.ExitCode != 0)
                 {
-                    Console.WriteLine("  " + ConsoleUi.Style(ConsoleUi.Yellow, "[WARN]") + " Enable-Feature '" + feat + "' exited " + res.ExitCode);
+                    ConsoleUi.WriteSubStep("⚠", ConsoleUi.Yellow, "Enable feature warning", feat + " (exit " + res.ExitCode + ")");
                 }
             }
 
@@ -190,7 +201,7 @@ namespace Base11.Builder
                     "Removing " + feat);
                 if (res.ExitCode != 0)
                 {
-                    Console.WriteLine("  " + ConsoleUi.Style(ConsoleUi.Yellow, "[WARN]") + " Disable-Feature '" + feat + "' exited " + res.ExitCode);
+                    ConsoleUi.WriteSubStep("⚠", ConsoleUi.Yellow, "Disable feature warning", feat + " (exit " + res.ExitCode + ")");
                 }
             }
         }
@@ -317,56 +328,6 @@ namespace Base11.Builder
                     hasLogo ? "yes" : "no"));
         }
 
-        private static void EnableOfflineEdgeUninstallPolicy(BuildContext ctx)
-        {
-            string policyFile = Path.Combine(ctx.MountDir, @"Windows\System32\IntegratedServicesRegionPolicySet.json");
-            if (!File.Exists(policyFile)) return;
-
-            string aclBackup = Path.Combine(Path.GetTempPath(), "base11_offline_region_policy.acl");
-            bool tookOwnership = false;
-            try
-            {
-                if (File.Exists(aclBackup)) File.Delete(aclBackup);
-                ProcessHelper.Run("icacls.exe", string.Format("\"{0}\" /save \"{1}\" /Q", policyFile, aclBackup), 15000);
-                ProcessResult ownRes = ProcessHelper.Run("takeown.exe", string.Format("/F \"{0}\" /A", policyFile), 15000);
-                ProcessResult aclRes = ProcessHelper.Run("icacls.exe", string.Format("\"{0}\" /grant *S-1-5-32-544:F /Q", policyFile), 15000);
-                tookOwnership = (ownRes.ExitCode == 0 || aclRes.ExitCode == 0);
-
-                string json = File.ReadAllText(policyFile, Encoding.UTF8);
-                string updated = Regex.Replace(
-                    json,
-                    @"(\""guid\""\s*:\s*\""\{1bca278a-5d11-4acf-ad2f-f9ab6d7f93a6\}\""[\s\S]{0,200}?\""defaultState\""\s*:\s*)\""disabled\""",
-                    "$1\"enabled\"",
-                    RegexOptions.IgnoreCase);
-
-                if (!string.Equals(json, updated, StringComparison.Ordinal))
-                {
-                    File.WriteAllText(policyFile, updated, new UTF8Encoding(false));
-                    ConsoleUi.WriteSubStep("✓", ConsoleUi.Green, "Offline Edge DMA policy", "enabled (pre-boot)");
-                }
-            }
-            catch (Exception ex)
-            {
-                ConsoleUi.WriteSubStep("⚠", ConsoleUi.Yellow, "Offline Edge DMA policy", ex.Message);
-            }
-            finally
-            {
-                if (tookOwnership)
-                {
-                    try
-                    {
-                        ProcessHelper.Run("icacls.exe", string.Format("\"{0}\" /setowner \"NT SERVICE\\TrustedInstaller\" /Q", policyFile), 15000);
-                        if (File.Exists(aclBackup))
-                        {
-                            ProcessHelper.Run("icacls.exe", string.Format("\"{0}\" /restore \"{1}\" /Q", Path.GetDirectoryName(policyFile), aclBackup), 15000);
-                        }
-                    }
-                    catch { }
-                }
-                if (File.Exists(aclBackup)) { try { File.Delete(aclBackup); } catch { } }
-            }
-        }
-
         private static void RemoveOfflineOneDriveStub(BuildContext ctx)
         {
             string[] candidates =
@@ -431,7 +392,9 @@ namespace Base11.Builder
             foreach (PluginEntry pl in targets)
             {
                 if (pl == null || (pl.Enabled.HasValue && !pl.Enabled.Value)) continue;
-                if (string.IsNullOrWhiteSpace(pl.Stage) || !pl.Stage.Equals("offline", StringComparison.OrdinalIgnoreCase)) continue;
+                bool isOfflineOnly = !string.IsNullOrWhiteSpace(pl.Stage) && pl.Stage.Equals("offline", StringComparison.OrdinalIgnoreCase);
+                bool hasOfflineHook = !string.IsNullOrWhiteSpace(pl.OfflineArgs);
+                if (!isOfflineOnly && !hasOfflineHook) continue;
                 if (string.IsNullOrWhiteSpace(pl.Id) || string.IsNullOrWhiteSpace(pl.Filename)) continue;
 
                 string plDir = Path.Combine(pluginsCacheRoot, pl.Id.Trim());
@@ -453,10 +416,24 @@ namespace Base11.Builder
 
                 string ext = Path.GetExtension(mainFile).ToLowerInvariant();
                 string type = !string.IsNullOrWhiteSpace(pl.Type) ? pl.Type.Trim().ToLowerInvariant() : ext.TrimStart('.');
-                string args = (pl.Args ?? string.Empty).Replace("{MOUNT}", ctx.MountDir);
+                string rawArgs = hasOfflineHook ? pl.OfflineArgs : (pl.Args ?? string.Empty);
+                string args = rawArgs.Replace("{MOUNT}", ctx.MountDir);
 
                 ProcessResult res;
-                if (type == "ps1" || ext == ".ps1")
+                if (type == "cs" || ext == ".cs")
+                {
+                    string tempExe = Path.Combine(Path.GetTempPath(), "base11_plugin_" + pl.Id.Trim() + ".exe");
+                    try
+                    {
+                        IsoService.CompileCSharpPlugin(ctx.RepoRoot, mainFile, tempExe, pl.References);
+                        res = ProcessHelper.Run(tempExe, args, 300000, true, plDir);
+                    }
+                    finally
+                    {
+                        if (File.Exists(tempExe)) { try { File.Delete(tempExe); } catch { } }
+                    }
+                }
+                else if (type == "ps1" || ext == ".ps1")
                 {
                     res = ProcessHelper.Run("powershell.exe", string.Format("-NoProfile -ExecutionPolicy Bypass -File \"{0}\" {1}", mainFile, args).Trim(), 300000, true, plDir);
                 }

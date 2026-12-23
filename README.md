@@ -1,12 +1,12 @@
 # base11
 
-Build a bootable Windows 11 26H2 x64 ISO from an official Microsoft ISO. Choose a profile to remove bundled apps, adjust Windows settings, and preinstall tools.
+Build a bootable Windows 11 x64 ISO from an official Microsoft ISO. Choose a profile to remove bundled apps, adjust Windows settings, and preinstall tools.
 
 base11 services the mounted image offline. It never runs DISM with `/Online`.
 
 ## Quick start
 
-You'll need Windows 10 or 11 x64 with .NET Framework 4.8, an official Windows 11 26H2 x64 ISO, and **25 GB of free space** on the drive containing `work\`.
+You'll need Windows 10 or 11 x64 with .NET Framework 4.8, an official Windows 11 x64 ISO, and **25 GB of free space** on the drive containing `work\`.
 
 ```bat
 git clone https://github.com/KienPC1234/base11.git
@@ -35,13 +35,13 @@ The `base` apps and PowerShell 7 install offline. The remaining apps in `dev` an
 Preview the changes without mounting the image.
 
 ```bat
-.\tui.bat --iso "C:\ISO\Win11_26H2.iso" --profile base --dry-run
+.\tui.bat --iso "C:\ISO\Win11.iso" --profile base --dry-run
 ```
 
 Build Windows 11 Pro with the `base` profile and a local account named `Admin`.
 
 ```bat
-.\tui.bat --iso "C:\ISO\Win11_26H2.iso" --profile base --edition "Windows 11 Pro" --username Admin --offline
+.\tui.bat --iso "C:\ISO\Win11.iso" --profile base --edition "Windows 11 Pro" --username Admin --offline
 ```
 
 Add `--esd` for a smaller ISO. See the [customization guide](docs/CUSTOMIZATION.md) ([Tiếng Việt](docs/CUSTOMIZATION.vi.md)) for all CLI options, custom profiles, plugins, drivers, and logs.

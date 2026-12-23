@@ -31,7 +31,6 @@ if not exist "%EXE%" set "NEED_BUILD=1"
 if not exist "%STAMP%" set "NEED_BUILD=1"
 if /I "%~1"=="--rebuild" (
     set "NEED_BUILD=1"
-    shift
 )
 
 if "%NEED_BUILD%"=="0" (
@@ -71,5 +70,5 @@ copy /y "%CUR_STAMP%" "%STAMP%" >nul
 
 :run
 if exist "%CUR_STAMP%" del /q "%CUR_STAMP%" >nul 2>&1
-"%EXE%" %1 %2 %3 %4 %5 %6 %7 %8 %9
+"%EXE%" %*
 exit /b %ERRORLEVEL%

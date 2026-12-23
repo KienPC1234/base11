@@ -75,7 +75,7 @@ namespace Base11.AppInstaller
                 ? manifest.Profile
                 : (release != null && !string.IsNullOrEmpty(release.Profile) ? release.Profile : "base");
             string version = (release != null && !string.IsNullOrEmpty(release.Base11Version)) ? release.Base11Version : "0.9.0";
-            string titleModel = (release != null && !string.IsNullOrEmpty(release.Name)) ? release.Name : "Base11 26H2";
+            string titleModel = (release != null && !string.IsNullOrEmpty(release.Name)) ? release.Name : "Base11";
 
             DrawHeader(titleModel, profileName, version, logPath);
             log.Write("INFO", string.Format("Starting Base11AppInstaller (v{0}, profile={1}).", version, profileName));
@@ -170,10 +170,71 @@ namespace Base11.AppInstaller
             DrawSummaryCard(okCount, skipCount, failCount, logPath);
             log.Write("INFO", string.Format("Finished: ok={0}, skipped={1}, failed={2}.", okCount, skipCount, failCount));
 
+            bool completedAll = (failCount == 0) && (packages.Count == 0 || (isOnline && !string.IsNullOrEmpty(wingetExe)));
+            if (completedAll)
+            {
+                CleanupBase11KeepLogs(log);
+                WriteStatus("OK", @"Cleaned C:\Base11 (logs preserved).");
+            }
+
             Console.WriteLine();
             Console.Write("  Press Enter to close...");
             Console.ReadLine();
+
+            if (completedAll)
+            {
+                ScheduleSelfDelete(Path.Combine(BaseDir, "Base11AppInstaller.exe"));
+            }
             return failCount > 0 ? 1 : 0;
+        }
+
+        private static void CleanupBase11KeepLogs(FileLogger log)
+        {
+            string selfExe = Path.Combine(BaseDir, "Base11AppInstaller.exe");
+            try
+            {
+                string publicDesktop = Environment.GetEnvironmentVariable("PUBLIC");
+                if (string.IsNullOrWhiteSpace(publicDesktop)) publicDesktop = @"C:\Users\Public";
+                string desktopLnk = Path.Combine(publicDesktop, @"Desktop\Base11 App Installer.lnk");
+                if (File.Exists(desktopLnk))
+                {
+                    try { File.Delete(desktopLnk); } catch { }
+                }
+
+                foreach (string dir in Directory.GetDirectories(BaseDir))
+                {
+                    try { Directory.Delete(dir, true); } catch { }
+                }
+                foreach (string file in Directory.GetFiles(BaseDir))
+                {
+                    if (file.EndsWith(".log", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (file.Equals(selfExe, StringComparison.OrdinalIgnoreCase)) continue;
+                    try { File.Delete(file); } catch { }
+                }
+                log.Write("OK", @"Cleaned C:\Base11 staging files and Desktop shortcut (logs preserved).");
+            }
+            catch (Exception ex)
+            {
+                log.Write("WARN", "Post-install cleanup note: " + ex.Message);
+            }
+        }
+
+        private static void ScheduleSelfDelete(string exePath)
+        {
+            if (string.IsNullOrEmpty(exePath) || !File.Exists(exePath)) return;
+            try
+            {
+                var psi = new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = "cmd.exe",
+                    Arguments = string.Format("/c ping 127.0.0.1 -n 3 >nul & del /f /q \"{0}\"", exePath),
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden
+                };
+                System.Diagnostics.Process.Start(psi);
+            }
+            catch { }
         }
 
         private static bool EnableVirtualTerminal()

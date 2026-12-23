@@ -11,10 +11,10 @@ namespace Base11.Builder
         [STAThread]
         public static int Main(string[] args)
         {
-            ConsoleUi.Init("BASE11 // Windows 11 26H2 Offline ISO Builder");
+            ConsoleUi.Init("BASE11 // Windows 11 Offline ISO Builder");
             string repoRoot = FindRepoRoot();
 
-            if (args.Length == 0)
+            if (args.Length == 0 || (args.Length == 1 && args[0].Equals("--rebuild", StringComparison.OrdinalIgnoreCase)))
             {
                 return TuiApp.Run(repoRoot);
             }
@@ -35,6 +35,8 @@ namespace Base11.Builder
                 else if (a.Equals("--output", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) ctx.OutputPath = args[++i];
                 else if (a.Equals("--work-dir", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) ctx.WorkDir = args[++i];
                 else if (a.Equals("--username", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) ctx.DefaultUsername = args[++i];
+                else if (a.Equals("--computer-name", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) ctx.ComputerName = args[++i];
+                else if (a.Equals("--timezone", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) ctx.TimeZone = args[++i];
                 else if (a.Equals("--lang", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length) ctx.UiLanguage = args[++i];
                 else if (a.Equals("--packages-file", StringComparison.OrdinalIgnoreCase) && i + 1 < args.Length)
                 {
@@ -122,7 +124,7 @@ namespace Base11.Builder
                     if (Directory.Exists(ctx.MountDir)) try { Directory.Delete(ctx.MountDir, true); } catch { }
                 }
 
-                Console.WriteLine("\n  " + ConsoleUi.Style(ConsoleUi.Green, "Build completed successfully."));
+                ConsoleUi.WriteSubStep("✓", ConsoleUi.Green, "Build completed", "success");
             }
             catch (Exception ex)
             {
@@ -178,7 +180,7 @@ namespace Base11.Builder
 
             ConsoleUi.WriteHeaderPanel(
                 "BASE11",
-                "Windows 11 26H2 Offline ISO Builder",
+                "Windows 11 Offline ISO Builder",
                 BuildContext.Version,
                 new[]
                 {
@@ -191,11 +193,13 @@ namespace Base11.Builder
         private static void PrintUsage()
         {
             Console.WriteLine("Usage: tui.bat [options]   (run with no arguments to launch interactive TUI)");
-            Console.WriteLine("  --iso <path>           Source Windows 11 26H2 ISO");
+            Console.WriteLine("  --iso <path>           Source Windows 11 ISO");
             Console.WriteLine("  --profile <name>       Profile name (base, dev, tech) [default: base]");
             Console.WriteLine("  --profile-path <path>  Path to custom profile JSON");
             Console.WriteLine("  --edition <name>       Target Windows edition [default: Windows 11 Pro]");
             Console.WriteLine("  --username <name>      Create Zero-OOBE local Admin account (blank password)");
+            Console.WriteLine("  --computer-name <name> Set Windows ComputerName (max 15 chars, NetBIOS)");
+            Console.WriteLine("  --timezone <tz>        Windows TimeZone ID, 'auto' (host TZ), or 'off' [default: auto]");
             Console.WriteLine("  --lang <locale>        Override UILanguage (auto-detected from ISO by default)");
             Console.WriteLine("  --offline              Download & bundle verified offline app installers");
             Console.WriteLine("  --esd                  Compress output install.wim to install.esd");

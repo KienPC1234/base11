@@ -3,7 +3,7 @@
   "extends": "base",
   "description": "IT technician addon: TelnetClient plus diagnostics, networking, imaging, and disk utilities.",
   "branding": {
-    "oem_model": "Base11 26H2 - Tech Edition"
+    "oem_model": "Base11 {VERSION} - Tech Edition"
   },
   "enable_features": [
     "TelnetClient"

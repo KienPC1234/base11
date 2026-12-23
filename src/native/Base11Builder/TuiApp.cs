@@ -26,7 +26,7 @@ namespace Base11.Builder
 
         public static int Run(string repoRoot)
         {
-            ConsoleUi.Init("BASE11 // Windows 11 26H2 Offline ISO Builder");
+            ConsoleUi.Init("BASE11 // Windows 11 Offline ISO Builder");
             bool altScreen = ConsoleUi.AnsiEnabled;
             try
             {
@@ -79,7 +79,7 @@ namespace Base11.Builder
                 {
                     if (step == 1)
                     {
-                        int isoChoice = SelectMenu(1, "Select Source Windows 11 26H2 ISO",
+                        int isoChoice = SelectMenu(1, "Select Source Windows 11 ISO",
                             new[] { "Open Windows File Picker", "Enter Path Manually", "Exit" },
                             new[] { "Browse for a .iso file using standard dialog", "Type or paste full path to Windows 11 ISO", "Quit base11 builder" },
                             isAdmin, hasAdk, 0);
@@ -352,6 +352,8 @@ namespace Base11.Builder
             if (!string.IsNullOrWhiteSpace(ctx.ProfilePath)) args.AppendFormat("--profile-path \"{0}\" ", ctx.ProfilePath);
             else args.AppendFormat("--profile \"{0}\" ", ctx.Profile);
             if (!string.IsNullOrWhiteSpace(ctx.DefaultUsername)) args.AppendFormat("--username \"{0}\" ", ctx.DefaultUsername);
+            if (!string.IsNullOrWhiteSpace(ctx.ComputerName)) args.AppendFormat("--computer-name \"{0}\" ", ctx.ComputerName);
+            if (!string.IsNullOrWhiteSpace(ctx.TimeZone)) args.AppendFormat("--timezone \"{0}\" ", ctx.TimeZone);
             if (ctx.BundleOfflineApps) args.Append("--offline ");
             if (ctx.UseEsd) args.Append("--esd ");
 
@@ -472,7 +474,7 @@ namespace Base11.Builder
                 ofn.lpstrFile = fileBuf;
                 ofn.nMaxFile = MaxPathChars;
                 ofn.lpstrInitialDir = initialDir;
-                ofn.lpstrTitle = "Select Windows 11 26H2 ISO";
+                ofn.lpstrTitle = "Select Windows 11 ISO";
                 ofn.Flags = OFN_EXPLORER | OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY;
 
                 if (GetOpenFileNameW(ref ofn))
@@ -557,7 +559,7 @@ namespace Base11.Builder
                 }
             }
             string rightVer = "v" + BuildContext.Version + "  ";
-            string leftTitle = Truncate("  BASE11 // Win11 26H2 Native C# Builder", Math.Max(6, cardWidth - rightVer.Length - 1));
+            string leftTitle = Truncate("  BASE11 // Windows 11 Native C# Builder", Math.Max(6, cardWidth - rightVer.Length - 1));
             int pad = Math.Max(1, cardWidth - leftTitle.Length - rightVer.Length);
             sb.Append("  ").Append(ConsoleUi.Style(ConsoleUi.Cyan, "║"))
               .Append(ConsoleUi.Style(ConsoleUi.White, leftTitle))

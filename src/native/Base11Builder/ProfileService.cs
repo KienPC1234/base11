@@ -19,6 +19,8 @@ namespace Base11.Builder
         public List<string> DisableScheduledTasks { get; set; }
         public List<RegistryTweakEntry> RegistryTweaks { get; set; }
         public BrandingConfig Branding { get; set; }
+        public bool RemoveOneDrive { get; set; }
+        public bool AutoLaunchInstaller { get; set; }
         public List<OfflineInstallerEntry> OfflineInstallers { get; set; }
         public List<string> WingetPackages { get; set; }
         public List<PluginEntry> Plugins { get; set; }
@@ -130,6 +132,8 @@ namespace Base11.Builder
                 DisableScheduledTasks = new List<string>(),
                 RegistryTweaks = new List<RegistryTweakEntry>(),
                 Branding = new BrandingConfig(),
+                RemoveOneDrive = true,
+                AutoLaunchInstaller = true,
                 OfflineInstallers = new List<OfflineInstallerEntry>(),
                 WingetPackages = new List<string>(),
                 Plugins = new List<PluginEntry>()
@@ -153,6 +157,15 @@ namespace Base11.Builder
 
                 MergeUniqueStrings(merged.DisableScheduledTasks, doc.DisableScheduledTasks);
                 RemoveStrings(merged.DisableScheduledTasks, doc.ExcludeScheduledTasks);
+
+                if (doc.RemoveOneDrive.HasValue)
+                {
+                    merged.RemoveOneDrive = doc.RemoveOneDrive.Value;
+                }
+                if (doc.AutoLaunchInstaller.HasValue)
+                {
+                    merged.AutoLaunchInstaller = doc.AutoLaunchInstaller.Value;
+                }
 
                 if (doc.RegistryTweaks != null)
                 {

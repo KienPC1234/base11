@@ -92,10 +92,43 @@ namespace Base11.Builder
             ConsoleUi.WriteSubStep("✓", ConsoleUi.Green, "Compiled " + Path.GetFileName(outExe), string.Format("{0:0.0} KB ({1} x64)", kb, targetType));
         }
 
+        public static string CompileCSharpPlugin(string repoRoot, string csFilePath, string outExePath, List<string> extraRefs = null)
+        {
+            string csc = FindCsc();
+            Directory.CreateDirectory(Path.GetDirectoryName(outExePath));
+            var refs = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "System.dll",
+                "System.Core.dll",
+                "System.Xml.dll"
+            };
+            if (extraRefs != null)
+            {
+                foreach (string r in extraRefs)
+                {
+                    if (!string.IsNullOrWhiteSpace(r)) refs.Add(r.Trim());
+                }
+            }
+
+            var sb = new StringBuilder();
+            sb.AppendFormat("/nologo /utf8output /optimize+ /platform:x64 /target:exe /out:\"{0}\" ", outExePath);
+            foreach (string r in refs) sb.AppendFormat("/reference:{0} ", r);
+
+            string sdkPath = Path.Combine(repoRoot, @"src\native\Common\PluginSdk.cs");
+            if (File.Exists(sdkPath)) sb.AppendFormat("\"{0}\" ", sdkPath);
+            sb.AppendFormat("\"{0}\"", csFilePath);
+
+            ProcessResult res = ProcessHelper.Run(csc, sb.ToString(), 60000);
+            if (res.ExitCode != 0 || !File.Exists(outExePath))
+            {
+                throw new InvalidOperationException("Failed to compile C# plugin '" + Path.GetFileName(csFilePath) + "': " + res.StdOut + " " + res.StdErr);
+            }
+            return outExePath;
+        }
+
         public static void BuildIso(BuildContext ctx, MergedProfile profile)
         {
             ConsoleUi.WriteNote("Staging autounattend.xml and compiling native C# tools");
-            StageAutounattendAndEiCfg(ctx);
 
             string oemBase11Dir = Path.Combine(ctx.ExtractDir, @"sources\$OEM$\$1\Base11");
             Directory.CreateDirectory(oemBase11Dir);
@@ -119,7 +152,11 @@ namespace Base11.Builder
                 }
             }
 
-            CompileGuestTools(ctx.RepoRoot, oemBase11Dir, pkgList.Count > 0);
+            bool hasOnlineApps = pkgList.Count > 0;
+            bool autoLaunchInstaller = hasOnlineApps && profile.AutoLaunchInstaller;
+            StageAutounattendAndEiCfg(ctx, autoLaunchInstaller);
+
+            CompileGuestTools(ctx.RepoRoot, oemBase11Dir, hasOnlineApps);
             var manifest = new PackagesManifest
             {
                 Profile = profile.Name,
@@ -133,7 +170,9 @@ namespace Base11.Builder
 
             var rel = new ReleaseMetadata
             {
-                Name = (profile.Branding != null && !string.IsNullOrWhiteSpace(profile.Branding.OemModel)) ? profile.Branding.OemModel : "Base11 26H2",
+                Name = (profile.Branding != null && !string.IsNullOrWhiteSpace(profile.Branding.OemModel))
+                    ? ctx.FormatVersionTemplate(profile.Branding.OemModel)
+                    : ctx.FormatVersionTemplate("Base11 {VERSION}"),
                 Profile = profile.Name,
                 Edition = ctx.Edition,
                 Base11Version = BuildContext.Version,
@@ -185,7 +224,7 @@ namespace Base11.Builder
             }, ConsoleUi.Green);
         }
 
-        private static void StageAutounattendAndEiCfg(BuildContext ctx)
+        private static void StageAutounattendAndEiCfg(BuildContext ctx, bool autoLaunchInstaller)
         {
             string templatePath = Path.Combine(ctx.RepoRoot, @"templates\autounattend.xml");
             if (!File.Exists(templatePath)) throw new FileNotFoundException("Missing template: " + templatePath);
@@ -254,6 +293,69 @@ namespace Base11.Builder
                     if (oobeNode != null && oobeNode.SelectSingleNode("u:HideLocalAccountScreen", ns) == null)
                     {
                         AppendTextElement(doc, (XmlElement)oobeNode, uNs, "HideLocalAccountScreen", "true");
+                    }
+                }
+            }
+
+            // Optional TimeZone in oobeSystem (default: 'auto' uses host TimeZoneInfo.Local.Id; 'off' keeps Windows default)
+            if (string.IsNullOrWhiteSpace(ctx.TimeZone) || !ctx.TimeZone.Equals("off", StringComparison.OrdinalIgnoreCase))
+            {
+                string tz = (string.IsNullOrWhiteSpace(ctx.TimeZone) || ctx.TimeZone.Equals("auto", StringComparison.OrdinalIgnoreCase))
+                    ? TimeZoneInfo.Local.Id
+                    : ctx.TimeZone.Trim();
+                XmlNode oobeShell = doc.SelectSingleNode("//u:settings[@pass='oobeSystem']/u:component[@name='Microsoft-Windows-Shell-Setup']", ns);
+                if (oobeShell != null && !string.IsNullOrWhiteSpace(tz))
+                {
+                    XmlNode existingTz = oobeShell.SelectSingleNode("u:TimeZone", ns);
+                    if (existingTz != null) existingTz.InnerText = tz;
+                    else AppendTextElement(doc, (XmlElement)oobeShell, uNs, "TimeZone", tz);
+                }
+            }
+
+            // Optional FirstLogonCommands to auto-launch Base11AppInstaller.exe (elevated, zero UAC prompt) when online packages exist
+            if (autoLaunchInstaller)
+            {
+                XmlNode oobeShell = doc.SelectSingleNode("//u:settings[@pass='oobeSystem']/u:component[@name='Microsoft-Windows-Shell-Setup']", ns);
+                if (oobeShell != null)
+                {
+                    XmlElement flc = doc.CreateElement("FirstLogonCommands", uNs);
+                    XmlElement cmd = doc.CreateElement("SynchronousCommand", uNs);
+                    XmlAttribute actionAttr = doc.CreateAttribute("wcm", "action", wcmNs);
+                    actionAttr.Value = "add";
+                    cmd.Attributes.Append(actionAttr);
+                    AppendTextElement(doc, cmd, uNs, "Order", "1");
+                    AppendTextElement(doc, cmd, uNs, "Description", "Launch Base11 App Installer on first logon");
+                    AppendTextElement(doc, cmd, uNs, "CommandLine", @"C:\Base11\Base11AppInstaller.exe");
+                    AppendTextElement(doc, cmd, uNs, "RequiresUserInput", "true");
+                    flc.AppendChild(cmd);
+                    oobeShell.AppendChild(flc);
+                }
+            }
+
+            // Optional ComputerName in specialize pass (NetBIOS max 15 chars)
+            if (!string.IsNullOrWhiteSpace(ctx.ComputerName))
+            {
+                string cn = Regex.Replace(ctx.ComputerName.Trim(), @"[^A-Za-z0-9\-]", "");
+                if (cn.Length > 15) cn = cn.Substring(0, 15);
+                if (!string.IsNullOrEmpty(cn))
+                {
+                    XmlNode specPass = doc.SelectSingleNode("//u:settings[@pass='specialize']", ns);
+                    if (specPass != null)
+                    {
+                        XmlElement specShell = (XmlElement)specPass.SelectSingleNode("u:component[@name='Microsoft-Windows-Shell-Setup']", ns);
+                        if (specShell == null)
+                        {
+                            specShell = doc.CreateElement("component", uNs);
+                            specShell.SetAttribute("name", "Microsoft-Windows-Shell-Setup");
+                            specShell.SetAttribute("processorArchitecture", "amd64");
+                            specShell.SetAttribute("publicKeyToken", "31bf3856ad364e35");
+                            specShell.SetAttribute("language", "neutral");
+                            specShell.SetAttribute("versionScope", "nonSxS");
+                            specPass.AppendChild(specShell);
+                        }
+                        XmlNode existingCn = specShell.SelectSingleNode("u:ComputerName", ns);
+                        if (existingCn != null) existingCn.InnerText = cn;
+                        else AppendTextElement(doc, specShell, uNs, "ComputerName", cn);
                     }
                 }
             }
@@ -360,9 +462,31 @@ namespace Base11.Builder
                 Directory.CreateDirectory(dstDir);
                 var shaLines = new List<string>();
 
-                string mainHash = ProcessHelper.ComputeSha256(mainSrc);
-                File.Copy(mainSrc, Path.Combine(dstDir, mainName), true);
-                shaLines.Add(mainHash + "  " + mainName);
+                bool isCSharp = (!string.IsNullOrWhiteSpace(pl.Type) && pl.Type.Equals("cs", StringComparison.OrdinalIgnoreCase))
+                    || mainName.EndsWith(".cs", StringComparison.OrdinalIgnoreCase);
+
+                string stagedName;
+                string stagedType;
+                string stagedMainPath;
+                if (isCSharp)
+                {
+                    stagedName = Path.GetFileNameWithoutExtension(mainName) + ".exe";
+                    stagedType = "exe";
+                    stagedMainPath = Path.Combine(dstDir, stagedName);
+                    CompileCSharpPlugin(ctx.RepoRoot, mainSrc, stagedMainPath, pl.References);
+                    double kb = Math.Round(new FileInfo(stagedMainPath).Length / 1024.0, 1);
+                    ConsoleUi.WriteSubStep("✓", ConsoleUi.Green, "Compiled C# plugin " + safeId, string.Format("{0} ({1:0.0} KB)", stagedName, kb));
+                }
+                else
+                {
+                    stagedName = mainName;
+                    stagedType = pl.Type;
+                    stagedMainPath = Path.Combine(dstDir, mainName);
+                    File.Copy(mainSrc, stagedMainPath, true);
+                }
+
+                string mainHash = ProcessHelper.ComputeSha256(stagedMainPath);
+                shaLines.Add(mainHash + "  " + stagedName);
 
                 var stagedDeps = new List<PluginFileEntry>();
                 if (pl.Files != null)
@@ -392,10 +516,11 @@ namespace Base11.Builder
                     Id = safeId,
                     Name = pl.Name ?? safeId,
                     Enabled = true,
-                    Type = pl.Type,
-                    Filename = mainName,
+                    Type = stagedType,
+                    Filename = stagedName,
                     Args = pl.Args ?? string.Empty,
                     Sha256 = mainHash,
+                    Verify = pl.Verify,
                     Files = stagedDeps
                 });
             }

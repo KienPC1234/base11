@@ -37,6 +37,8 @@ Tất cả profile nằm trong `profiles/` (profile hệ thống: `base.json`, `
 | `description` | `string` | Mô tả ngắn hiển thị trong TUI. |
 | `extends` | `string` | Tên profile cha (`"base"`, `"dev"`, `"tech"`), đường dẫn tới file `.json`, hoặc `"none"`. |
 | `branding` | `object` | Cấu hình OEM, Dark Mode, Taskbar, Wallpaper, Lockscreen, OEM Logo. |
+| `remove_onedrive` | `bool` | Xóa bộ cài `OneDriveSetup.exe` offline và shortcut mặc định (mặc định `true`; đặt `false` ở profile con nếu muốn giữ OneDrive). |
+| `auto_launch_installer` | `bool` | Tự động mở `Base11AppInstaller.exe` ở lần đăng nhập đầu tiên qua `FirstLogonCommands` khi profile có `winget_packages` online (mặc định `true`; đặt `false` để chỉ mở thủ công qua shortcut Desktop). |
 | `remove_appx` / `exclude_appx` | `string[]` | Chuỗi con khớp với `PackageName` của Appx provisioned (DISM `/Remove-ProvisionedAppxPackage`). |
 | `enable_features` | `string[]` | Tên Optional Feature cần bật (`/Enable-Feature /All /NoRestart`), ví dụ `Microsoft-Windows-Subsystem-Linux`. |
 | `disable_features` / `exclude_features` | `string[]` | Tên Optional Feature cần gỡ bỏ (`/Disable-Feature /Remove /NoRestart`), ví dụ `Recall`. |
@@ -58,7 +60,7 @@ Tạo file `profiles/custom/workstation.json`:
   "extends": "dev",
   "description": "Developer workstation: keeps Xbox Game Bar, drops Docker, adds Neovim and custom registry tweaks.",
   "branding": {
-    "oem_model": "Base11 26H2 - Workstation"
+    "oem_model": "Base11 {VERSION} - Workstation"
   },
   "exclude_appx": [
     "Microsoft.GamingApp",
@@ -117,11 +119,55 @@ Base11 hỗ trợ plugin đa định dạng, có xác thực **SHA-256** trướ
 
 | `type` | Giai đoạn (`stage`) | Cách thực thi |
 |---|---|---|
+| `cs` | `specialize` và/hoặc `offline` | Tự động biên dịch bởi `csc.exe` thành `<name>.exe` lúc build ISO, xác thực SHA-256 và chạy trực tiếp. Hỗ trợ `offline_args` để 1 module chạy cả 2 giai đoạn `offline` + `specialize`. |
 | `bat` / `cmd` | `specialize` hoặc `offline` | `cmd.exe /c "<script>" <args>` (working directory là thư mục plugin). |
 | `ps1` | `specialize` hoặc `offline` | `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "<script>" <args>`. |
 | `reg` | `specialize` | `reg.exe import "<file.reg>"`. |
 | `msi` | `specialize` | `msiexec.exe /i "<file.msi>" <args>` (mặc định `/qn /norestart`). |
 | `exe` | `specialize` | Chạy trực tiếp `"<file.exe>" <args>`. |
+
+### Hậu kiểm (`verify`) & Chuẩn C# Plugin SDK
+
+- **Plugin đơn giản (`bat`/`ps1`/`reg`/`msi`/`exe`):** Khai báo thêm object `"verify"` với `"files_absent"` và/hoặc `"files_present"` (hỗ trợ biến môi trường như `%ProgramFiles(x86)%` và wildcard `*`). `Base11Provisioner` tự kiểm tra và ghi `[OK]`/`[WARN]` vào `C:\Base11\setup-complete.log`.
+- **Chuẩn C# Plugin SDK (`src/native/Common/PluginSdk.cs`):** Tự động được `csc.exe` liên kết vào mọi plugin `"type": "cs"`. Chỉ cần kế thừa `Base11Plugin`, ghi đè các hook cần dùng (`OnOffline`, `OnSpecialize`, `OnVerify`) và gọi `PluginRunner.Run(new MyPlugin(), args)` trong `Main()`. Nếu cần thêm thư viện `.NET Framework 4.8` (như `System.Management.dll`, `System.Net.Http.dll`), khai báo mảng `"references"` trong JSON.
+
+| API trên `PluginContext` | Chức năng |
+|---|---|
+| `ctx.Log.Ok / Info / Warn / Error` | Ghi log chuẩn hóa, tự động chuyển vào `C:\Base11\setup-complete.log`. |
+| `ctx.Run(exe, args, timeoutMs)` | Chạy tiến trình ẩn trong `ctx.PluginDir`, trả về `ExitCode`, `StdOut`, `StdErr`. |
+| `ctx.PatchProtectedFile(path, fn)` | Tự sao lưu ACL, lấy quyền, sửa file hệ thống của `TrustedInstaller` và luôn khôi phục ACL gốc trong `finally`. |
+| `ctx.MountPath(rel)` / `ctx.PluginFile(name)` | Lấy đường dẫn trong WIM đang mount (`--offline`) hoặc file đi kèm trong thư mục plugin. |
+| `ctx.PathExists / AssertFileAbsent / AssertFilePresent` | Hỗ trợ biến `%ENV%` và wildcard `*` để hậu kiểm. |
+| `ctx.GetRegString / SetRegDWord / SetRegString` | Đọc/ghi Registry gọn nhẹ. |
+
+Mẫu khung chuẩn cho plugin C# (`plugins/my-plugin/MyPlugin.cs`):
+
+```csharp
+using Base11.PluginSdk;
+
+internal sealed class MyPlugin : Base11Plugin
+{
+    public override int OnOffline(PluginContext ctx)
+    {
+        ctx.Log.Info("Mounted WIM at: " + ctx.MountDir);
+        return 0;
+    }
+
+    public override int OnSpecialize(PluginContext ctx)
+    {
+        ctx.Log.Ok("Applied custom guest logic.");
+        return 0;
+    }
+
+    public override int OnVerify(PluginContext ctx)
+    {
+        ctx.AssertFilePresent(@"%SystemRoot%\System32\cmd.exe", "cmd.exe OK", "cmd.exe missing");
+        return 0;
+    }
+
+    private static int Main(string[] args) { return PluginRunner.Run(new MyPlugin(), args); }
+}
+```
 
 ### Hai giai đoạn thực thi (`stage`)
 
@@ -136,28 +182,47 @@ Base11 hỗ trợ plugin đa định dạng, có xác thực **SHA-256** trướ
 
 ### Nguồn file Plugin (Online URL hoặc Local)
 
-- **Từ URL:** Khai báo `url` (và tùy chọn `sha256` để ghim hash). Builder tự tải về `installers/plugins/<id>/` khi chưa có.
+- **Từ URL:** Khai báo `url` (hỗ trợ link trực tiếp `https://...` hoặc `github-latest://owner/repo/asset-*.msi` để luôn tự tải bản GitHub Release mới nhất) và tùy chọn `sha256` để ghim hash. Builder tự tải về `installers/plugins/<id>/` khi chưa có.
 - **Từ máy cục bộ (Local):** Đặt file vào `plugins/<id>/<filename>` (không cần `url`). Builder tự copy vào cache và tính SHA-256 khi đóng gói.
 
-### Ví dụ Plugin tải từ GitHub + file phụ ghim SHA-256
+### Ví dụ Plugin module C# (`plugins/remove-edge/RemoveEdge.cs`)
 
 ```json
 {
   "id": "remove-edge",
-  "name": "Remove Microsoft Edge (preserves WebView2)",
+  "name": "Remove Microsoft Edge (C# module + ShadowWhisperer, preserves WebView2)",
   "enabled": true,
-  "type": "bat",
-  "stage": "specialize",
-  "filename": "Edge.bat",
-  "url": "https://raw.githubusercontent.com/ShadowWhisperer/Remove-MS-Edge/main/Batch/Edge.bat",
+  "type": "cs",
+  "filename": "RemoveEdge.cs",
+  "offline_args": "--offline \"{MOUNT}\"",
   "args": "-auto",
   "files": [
+    {
+      "filename": "Edge.bat",
+      "url": "https://raw.githubusercontent.com/ShadowWhisperer/Remove-MS-Edge/main/Batch/Edge.bat"
+    },
     {
       "filename": "setup.x64.exe",
       "url": "https://raw.githubusercontent.com/ShadowWhisperer/Remove-MS-Edge/main/_Source/setup.x64.exe",
       "sha256": "0950336e0d633eb645e0cf66780d2102a182caa184264d4f62146fe229f636e7"
     }
   ]
+}
+```
+
+### Ví dụ Plugin đơn giản có hậu kiểm khai báo (`verify`)
+
+```json
+{
+  "id": "simple-cleanup",
+  "name": "Simple batch cleanup with automatic verification",
+  "enabled": true,
+  "type": "bat",
+  "filename": "cleanup.bat",
+  "verify": {
+    "files_absent": ["%ProgramFiles(x86)%\\Example\\bloat.exe"],
+    "files_present": ["%SystemRoot%\\System32\\cmd.exe"]
+  }
 }
 ```
 
@@ -193,15 +258,16 @@ Base11 hỗ trợ plugin đa định dạng, có xác thực **SHA-256** trướ
 ### Offline Installers (`offline_installers`)
 
 - Các file `.msi` / `.exe` được tự tải vào `installers/`, kiểm tra magic header (`MZ` hoặc OLE MSI, không chấp nhận HTML lỗi), tính SHA-256 vào `checksums.sha256` và nhúng vào ISO.
+- Trường `url` hỗ trợ link trực tiếp `https://...`, `github-latest://owner/repo/asset-*.msi`, và **`winget://<PackageId>`** (hoặc `winget://<PackageId>?type=wix` để tự tra `Installer Url` + `Installer SHA256` chính thức từ `winget show` và tự kiểm tra hash). Nếu bỏ trống `url`, Builder tự dùng `winget_id`.
 - `Base11Provisioner.exe` chỉ chạy file có trong manifest `packages.json` và khớp SHA-256 100%.
-- Riêng `WindowsTerminal.msixbundle` được cài thẳng vào ảnh offline qua DISM `/Add-ProvisionedAppxPackage /SkipLicense`.
+- Mọi gói `.msixbundle`, `.msix`, `.appxbundle`, `.appx` trong `offline_installers` (ví dụ `WindowsTerminal.msixbundle`) đều được tự động cài thẳng vào ảnh offline qua DISM `/Add-ProvisionedAppxPackage /SkipLicense`.
 
 ```json
 {
   "name": "7-Zip x64",
   "winget_id": "7zip.7zip",
   "filename": "7z-x64.msi",
-  "url": "https://www.7-zip.org/a/7z2409-x64.msi",
+  "url": "winget://7zip.7zip",
   "args": "/qn /norestart"
 }
 ```
@@ -223,7 +289,7 @@ Base11 hỗ trợ plugin đa định dạng, có xác thực **SHA-256** trướ
 | Icon ứng dụng Builder / Guest EXE | `assets/base11.ico` | Multi-resolution ICO (`16, 32, 48, 64, 256` px), nhúng qua `/win32icon:`. |
 | Theme mặc định | `templates/base11.theme` | Định dạng ASCII `.theme`, tự đổi tên file ảnh theo `wallpaper_file`. |
 
-Trong profile JSON, có thể tắt toàn bộ branding bằng `"branding": { "enabled": false }` hoặc chỉ đổi đường dẫn ảnh trong mục `branding`.
+Trong profile JSON, có thể tắt toàn bộ branding bằng `"branding": { "enabled": false }` hoặc chỉ đổi đường dẫn ảnh trong mục `branding`. Dùng placeholder `{VERSION}` trong `oem_model` (hoặc giá trị chuỗi registry) để tự động thay bằng `DisplayVersion` đọc từ WIM gốc (ví dụ `24H2`, `25H2`, `26H2`).
 
 ---
 
@@ -256,11 +322,13 @@ File `config/editions.json` chứa danh sách Edition và Generic Retail Key c�
 | Tham số | Mô tả |
 |---|---|
 | `--rebuild` | Ép biên dịch lại `work\bin\Base11.exe` (chỉ áp dụng ở `tui.bat`; mặc định đã tự biên dịch khi file `.cs` thay đổi). |
-| `--iso <path>` | Đường dẫn file ISO Windows 11 26H2 gốc. Bỏ trống sẽ mở TUI. |
+| `--iso <path>` | Đường dẫn file ISO Windows 11 gốc. Bỏ trống sẽ mở TUI. |
 | `--profile <name>` | Tên profile trong `profiles/` (`base`, `dev`, `tech`). Mặc định: `base`. |
 | `--profile-path <path>` | Đường dẫn file profile `.json` tùy chỉnh bất kỳ. |
 | `--edition <name>` | Tên Edition trong WIM/ESD. Mặc định: `Windows 11 Pro`. |
 | `--username <name>` | Tạo sẵn tài khoản Local Admin Zero-OOBE (mật khẩu rỗng). |
+| `--computer-name <name>` | Đặt `ComputerName` ở giai đoạn `specialize` (NetBIOS tối đa 15 ký tự). |
+| `--timezone <tz>` | Múi giờ Windows (ví dụ `SE Asia Standard Time`), `auto` (theo máy host, mặc định), hoặc `off`. |
 | `--offline` | Đóng gói các bộ cài offline đã khai báo vào ISO. |
 | `--esd` | Nén `install.wim` thành `install.esd` (`/Compress:recovery`) để ISO nhỏ nhất. |
 | `--output <path>` | Đường dẫn xuất file ISO (file `.sha256` tạo cạnh bên). |
@@ -275,13 +343,13 @@ File `config/editions.json` chứa danh sách Edition và Generic Retail Key c�
 
 ```bat
 :: 1. Xem truoc ke hoach hop nhat profile (khong sua anh)
-.\tui.bat --iso "C:\ISO\Win11_26H2.iso" --profile-path "profiles\custom\workstation.json" --dry-run
+.\tui.bat --iso "C:\ISO\Win11.iso" --profile-path "profiles\custom\workstation.json" --dry-run
 
 :: 2. Build ban base gon nhe, nen LZX, user 'Kien', kem bo cai offline
-.\tui.bat --iso "C:\ISO\Win11_26H2.iso" --profile base --edition "Windows 11 Pro" --username Kien --offline
+.\tui.bat --iso "C:\ISO\Win11.iso" --profile base --edition "Windows 11 Pro" --username Kien --offline
 
 :: 3. Build ban dev sieu gon bang ESD
-.\tui.bat --iso "C:\ISO\Win11_26H2.iso" --profile dev --username Dev --offline --esd
+.\tui.bat --iso "C:\ISO\Win11.iso" --profile dev --username Dev --offline --esd
 ```
 
 ---

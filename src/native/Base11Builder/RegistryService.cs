@@ -66,7 +66,7 @@ namespace Base11.Builder
                 GC.Collect();
                 GC.WaitForPendingFinalizers();
             }
-            Console.WriteLine("  " + ConsoleUi.Style(ConsoleUi.Yellow, "[WARN]") + " Could not cleanly unload hive HKLM\\" + mountName);
+            ConsoleUi.WriteSubStep("⚠", ConsoleUi.Yellow, "Hive unload warning", "HKLM\\" + mountName);
         }
 
         public static void UnloadAllTrackedHives(BuildContext ctx)
@@ -107,7 +107,7 @@ namespace Base11.Builder
             }
             catch (UnauthorizedAccessException)
             {
-                Console.WriteLine("  " + ConsoleUi.Style(ConsoleUi.Yellow, "[WARN]") + " Skip (ACL protected): HKLM\\" + fullSubKey + "\\" + name);
+                ConsoleUi.WriteSubStep("⚠", ConsoleUi.Yellow, "Registry ACL skip", name);
             }
         }
 
@@ -126,7 +126,7 @@ namespace Base11.Builder
             }
             catch (UnauthorizedAccessException)
             {
-                Console.WriteLine("  " + ConsoleUi.Style(ConsoleUi.Yellow, "[WARN]") + " Skip delete (ACL protected): HKLM\\" + fullSubKey + "\\" + name);
+                ConsoleUi.WriteSubStep("⚠", ConsoleUi.Yellow, "Registry ACL delete skip", name);
             }
         }
 
@@ -204,6 +204,27 @@ namespace Base11.Builder
                 LoadHive(ctx, hive);
                 try
                 {
+                    if (hive == "SOFTWARE")
+                    {
+                        using (RegistryKey cv = Registry.LocalMachine.OpenSubKey(mountName + @"\Microsoft\Windows NT\CurrentVersion", false))
+                        {
+                            if (cv != null)
+                            {
+                                string dispVer = Convert.ToString(cv.GetValue("DisplayVersion") ?? "").Trim();
+                                string buildNum = Convert.ToString(cv.GetValue("CurrentBuildNumber") ?? "").Trim();
+                                string detected = !string.IsNullOrEmpty(dispVer) ? dispVer : buildNum;
+                                if (!string.IsNullOrEmpty(detected))
+                                {
+                                    ctx.ApplyDetectedVersion(detected);
+                                    string detail = !string.IsNullOrEmpty(dispVer) && !string.IsNullOrEmpty(buildNum)
+                                        ? string.Format("{0} (Build {1})", dispVer, buildNum)
+                                        : detected;
+                                    ConsoleUi.WriteSubStep("·", ConsoleUi.Gray, "Detected Windows release", detail);
+                                }
+                            }
+                        }
+                    }
+
                     foreach (RegistryTweakEntry tw in list)
                     {
                         if (string.Equals(tw.Action, "delete", StringComparison.OrdinalIgnoreCase))
@@ -212,7 +233,8 @@ namespace Base11.Builder
                         }
                         else
                         {
-                            SetOfflineValue(mountName, tw.Path, tw.Name, tw.Type ?? "DWord", tw.Value);
+                            string resolvedVal = tw.Value != null ? ctx.FormatVersionTemplate(tw.Value) : tw.Value;
+                            SetOfflineValue(mountName, tw.Path, tw.Name, tw.Type ?? "DWord", resolvedVal);
                         }
                         totalApplied++;
                     }

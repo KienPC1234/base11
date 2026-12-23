@@ -16,8 +16,6 @@ namespace Base11.Provisioner
         private const string UltimatePerfTemplateGuid = "e9a42b02-d5df-448d-aa00-03f14749eb61";
         private const string HighPerfTemplateGuid = "8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c";
         private const string BalancedGuid = "381b4222-f694-41f0-9685-ff5bb260df2e";
-        private const string EdgeBrowserGuid = "{56EB18F8-B008-4CBD-B6D2-8C97FE7E9062}";
-        private const string WebView2Guid = "{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
 
         [StructLayout(LayoutKind.Sequential)]
         private struct SystemPowerStatus
@@ -70,24 +68,8 @@ namespace Base11.Provisioner
 
                 string pluginsDir = Path.Combine(BaseDir, "plugins");
                 int pluginFailures;
-                bool edgeHandledByPlugin = RunPlugins(pluginsDir, manifest, log, out pluginFailures);
+                RunPlugins(pluginsDir, manifest, log, out pluginFailures);
                 criticalFailures += pluginFailures;
-
-                if (!edgeHandledByPlugin)
-                {
-                    RemoveEdgeBrowser(log);
-                }
-                else
-                {
-                    string pf86 = Environment.GetEnvironmentVariable("ProgramFiles(x86)") ?? @"C:\Program Files (x86)";
-                    string pf64 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-                    string msedgeExe = Path.Combine(pf86, @"Microsoft\Edge\Application\msedge.exe");
-                    if (!File.Exists(msedgeExe)) log.Write("OK", "Verified Microsoft Edge browser removed by plugin.");
-                    else log.Write("WARN", "msedge.exe still exists after remove-edge plugin.");
-                    if (IsWebView2Intact(pf86, pf64)) log.Write("OK", "Verified Microsoft Edge WebView2 Runtime is intact.");
-                    else log.Write("WARN", "Microsoft Edge WebView2 Runtime not detected.");
-                    ConfigureCleanTaskbarLayout(log);
-                }
 
                 int installerFailures;
                 List<string> doneIds = InstallOfflinePackages(installersDir, manifest, log, out installerFailures);
@@ -106,14 +88,25 @@ namespace Base11.Provisioner
 
                 if (criticalFailures == 0)
                 {
-                    try
+                    bool hasAppInstaller = File.Exists(Path.Combine(BaseDir, "Base11AppInstaller.exe"));
+                    CleanupStagingDirectory(hasAppInstaller, log);
+
+                    if (hasAppInstaller)
                     {
-                        File.WriteAllText(sentinelPath, DateTime.UtcNow.ToString("o"), Encoding.ASCII);
-                        log.Write("INFO", "=== Base11Provisioner finished cleanly (0 critical failures) ===");
+                        try
+                        {
+                            File.WriteAllText(sentinelPath, DateTime.UtcNow.ToString("o"), Encoding.ASCII);
+                        }
+                        catch (Exception ex)
+                        {
+                            log.Write("WARN", "Failed to write sentinel file: " + ex.Message);
+                        }
+                        log.Write("INFO", "=== Base11Provisioner finished cleanly (0 critical failures; waiting for Base11AppInstaller) ===");
                     }
-                    catch (Exception ex)
+                    else
                     {
-                        log.Write("WARN", "Failed to write sentinel file: " + ex.Message);
+                        log.Write("INFO", "=== Base11Provisioner finished cleanly (0 critical failures; cleaned C:\\Base11 leaving logs only) ===");
+                        ScheduleSelfDelete(Path.Combine(BaseDir, "Base11Provisioner.exe"));
                     }
                     return 0;
                 }
@@ -126,6 +119,58 @@ namespace Base11.Provisioner
                 log.Write("ERROR", "Unhandled exception in Base11Provisioner: " + fatal.ToString());
                 return 1;
             }
+        }
+
+        private static void CleanupStagingDirectory(bool keepAppInstallerFiles, FileLogger log)
+        {
+            foreach (string subDir in new[] { "installers", "plugins" })
+            {
+                string p = Path.Combine(BaseDir, subDir);
+                if (Directory.Exists(p))
+                {
+                    try { Directory.Delete(p, true); }
+                    catch (Exception ex) { log.Write("WARN", "Could not remove " + p + ": " + ex.Message); }
+                }
+            }
+
+            if (keepAppInstallerFiles) return;
+
+            string selfExe = Path.Combine(BaseDir, "Base11Provisioner.exe");
+            try
+            {
+                foreach (string file in Directory.GetFiles(BaseDir))
+                {
+                    if (file.EndsWith(".log", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (file.Equals(selfExe, StringComparison.OrdinalIgnoreCase)) continue;
+                    try { File.Delete(file); } catch { }
+                }
+                foreach (string dir in Directory.GetDirectories(BaseDir))
+                {
+                    try { Directory.Delete(dir, true); } catch { }
+                }
+            }
+            catch (Exception ex)
+            {
+                log.Write("WARN", "Staging cleanup note: " + ex.Message);
+            }
+        }
+
+        private static void ScheduleSelfDelete(string exePath)
+        {
+            if (string.IsNullOrEmpty(exePath) || !File.Exists(exePath)) return;
+            try
+            {
+                var psi = new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = "cmd.exe",
+                    Arguments = string.Format("/c ping 127.0.0.1 -n 3 >nul & del /f /q \"{0}\"", exePath),
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden
+                };
+                System.Diagnostics.Process.Start(psi);
+            }
+            catch { }
         }
 
         private static bool HasBattery()
@@ -269,384 +314,17 @@ namespace Base11.Provisioner
             log.Write("OK", string.Format("Telemetry scheduled tasks disabled={0}, skipped={1}.", disabled, skipped));
         }
 
-        private static void UnlockEdgeRegionPolicy(FileLogger log)
-        {
-            string policyFile = @"C:\Windows\System32\IntegratedServicesRegionPolicySet.json";
-            if (!File.Exists(policyFile)) return;
-
-            string aclBackup = Path.Combine(Path.GetTempPath(), "base11_region_policy.acl");
-            bool tookOwnership = false;
-            try
-            {
-                // 1. Save original ACL before modifying
-                if (File.Exists(aclBackup)) File.Delete(aclBackup);
-                ProcessHelper.Run("icacls.exe", string.Format("\"{0}\" /save \"{1}\" /Q", policyFile, aclBackup), 15000);
-
-                // 2. Grant Administrators temporary write access
-                ProcessResult ownRes = ProcessHelper.Run("takeown.exe", string.Format("/F \"{0}\" /A", policyFile), 15000);
-                ProcessResult aclRes = ProcessHelper.Run("icacls.exe", string.Format("\"{0}\" /grant *S-1-5-32-544:F /Q", policyFile), 15000);
-                tookOwnership = (ownRes.ExitCode == 0 || aclRes.ExitCode == 0);
-
-                string json = File.ReadAllText(policyFile, Encoding.UTF8);
-                string updated = Regex.Replace(
-                    json,
-                    @"(\""guid\""\s*:\s*\""\{1bca278a-5d11-4acf-ad2f-f9ab6d7f93a6\}\""[\s\S]{0,200}?\""defaultState\""\s*:\s*)\""disabled\""",
-                    "$1\"enabled\"",
-                    RegexOptions.IgnoreCase);
-
-                if (!string.Equals(json, updated, StringComparison.Ordinal))
-                {
-                    File.WriteAllText(policyFile, updated, new UTF8Encoding(false));
-                    log.Write("OK", "Enabled native 'Edge is uninstallable' policy in IntegratedServicesRegionPolicySet.json.");
-                }
-                else
-                {
-                    log.Write("INFO", "IntegratedServicesRegionPolicySet.json already enabled or pattern unchanged.");
-                }
-            }
-            catch (Exception ex)
-            {
-                log.Write("WARN", "Could not patch IntegratedServicesRegionPolicySet.json: " + ex.Message);
-            }
-            finally
-            {
-                // 3. Always restore TrustedInstaller ownership & original ACL
-                if (tookOwnership)
-                {
-                    try
-                    {
-                        ProcessHelper.Run("icacls.exe", string.Format("\"{0}\" /setowner \"NT SERVICE\\TrustedInstaller\" /Q", policyFile), 15000);
-                        if (File.Exists(aclBackup))
-                        {
-                            ProcessHelper.Run("icacls.exe", string.Format("\"{0}\" /restore \"{1}\" /Q", Path.GetDirectoryName(policyFile), aclBackup), 15000);
-                        }
-                        log.Write("OK", "Restored TrustedInstaller ownership and original ACL on IntegratedServicesRegionPolicySet.json.");
-                    }
-                    catch (Exception ex)
-                    {
-                        log.Write("WARN", "Could not restore ACL on IntegratedServicesRegionPolicySet.json: " + ex.Message);
-                    }
-                }
-                if (File.Exists(aclBackup))
-                {
-                    try { File.Delete(aclBackup); } catch { }
-                }
-            }
-        }
-
-        private static bool IsWebView2Intact(string pf86, string pf64)
-        {
-            string[] wvPaths =
-            {
-                Path.Combine(pf86, @"Microsoft\EdgeWebView\Application"),
-                Path.Combine(pf64, @"Microsoft\EdgeWebView\Application")
-            };
-            foreach (string dir in wvPaths)
-            {
-                if (Directory.Exists(dir) && Directory.GetFiles(dir, "msedgewebview2.exe", SearchOption.AllDirectories).Length > 0)
-                {
-                    return true;
-                }
-            }
-            using (RegistryKey key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\" + WebView2Guid, false))
-            {
-                return key != null && !string.IsNullOrWhiteSpace(Convert.ToString(key.GetValue("pv") ?? string.Empty));
-            }
-        }
-
-        private static void RemoveEdgeBrowser(FileLogger log)
-        {
-            string[] swRoots = { @"SOFTWARE", @"SOFTWARE\WOW6432Node", @"SOFTWARE\Policies", @"SOFTWARE\WOW6432Node\Policies" };
-            string pf86 = Environment.GetEnvironmentVariable("ProgramFiles(x86)");
-            if (string.IsNullOrWhiteSpace(pf86)) pf86 = @"C:\Program Files (x86)";
-            string pf64 = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-
-            try
-            {
-                // 1. Enable native DMA Edge uninstall policy and restore original system ACL immediately
-                UnlockEdgeRegionPolicy(log);
-
-                // 2. Stop running Edge browser processes only (never touch msedgewebview2)
-                ProcessHelper.Run("taskkill.exe", "/F /IM msedge.exe /T", 10000);
-
-                // 3. Clear Win32 Uninstall blocks + EdgeUpdateDev locks across 64-bit & WOW6432Node
-                foreach (string sw in swRoots)
-                {
-                    try
-                    {
-                        using (RegistryKey uninst = Registry.LocalMachine.OpenSubKey(sw + @"\Microsoft\Windows\CurrentVersion\Uninstall\Microsoft Edge", true))
-                        {
-                            if (uninst != null)
-                            {
-                                uninst.DeleteValue("NoRemove", false);
-                                uninst.DeleteValue("NoModify", false);
-                                uninst.DeleteValue("NoRepair", false);
-                                uninst.SetValue("ForceRemove", 1, RegistryValueKind.DWord);
-                                uninst.SetValue("Delete", 1, RegistryValueKind.DWord);
-                            }
-                        }
-                        using (RegistryKey eu = Registry.LocalMachine.OpenSubKey(sw + @"\Microsoft\EdgeUpdate", true))
-                        {
-                            if (eu != null)
-                            {
-                                eu.DeleteValue("DoNotUpdateToEdgeWithChromium", false);
-                                eu.DeleteValue("InstallDefault", false);
-                                eu.DeleteValue("Install" + EdgeBrowserGuid, false);
-                            }
-                        }
-                        using (RegistryKey cs = Registry.LocalMachine.OpenSubKey(sw + @"\Microsoft\EdgeUpdate\ClientState\" + EdgeBrowserGuid, true))
-                        {
-                            if (cs != null) cs.DeleteValue("experiment_control_labels", false);
-                        }
-                        using (RegistryKey devKey = Registry.LocalMachine.CreateSubKey(sw + @"\Microsoft\EdgeUpdateDev"))
-                        {
-                            if (devKey != null)
-                            {
-                                devKey.SetValue("AllowUninstall", 1, RegistryValueKind.DWord);
-                                devKey.SetValue("CanContinueWithMissingUpdate", 1, RegistryValueKind.DWord);
-                            }
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        log.Write("WARN", string.Format("Edge pre-uninstall registry prep ({0}): {1}", sw, ex.Message));
-                    }
-                }
-
-                // 4. Temporarily set EEA DeviceRegion/Geo ONLY while official Edge setup.exe runs, then restore original values in finally
-                object origDeviceRegion = null;
-                bool hadDeviceRegion = false;
-                string origDefName = null, origDefNation = null, origCurName = null, origCurNation = null;
-
-                try
-                {
-                    using (RegistryKey dr = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\DeviceRegion"))
-                    {
-                        if (dr != null)
-                        {
-                            origDeviceRegion = dr.GetValue("DeviceRegion");
-                            hadDeviceRegion = (origDeviceRegion != null);
-                            dr.SetValue("DeviceRegion", 94, RegistryValueKind.DWord); // Germany (EEA)
-                        }
-                    }
-                    using (RegistryKey defGeo = Registry.Users.CreateSubKey(@".DEFAULT\Control Panel\International\Geo"))
-                    {
-                        if (defGeo != null)
-                        {
-                            origDefName = Convert.ToString(defGeo.GetValue("Name") ?? string.Empty);
-                            origDefNation = Convert.ToString(defGeo.GetValue("Nation") ?? string.Empty);
-                            defGeo.SetValue("Name", "DE", RegistryValueKind.String);
-                            defGeo.SetValue("Nation", "94", RegistryValueKind.String);
-                        }
-                    }
-                    using (RegistryKey curGeo = Registry.CurrentUser.CreateSubKey(@"Control Panel\International\Geo"))
-                    {
-                        if (curGeo != null)
-                        {
-                            origCurName = Convert.ToString(curGeo.GetValue("Name") ?? string.Empty);
-                            origCurNation = Convert.ToString(curGeo.GetValue("Nation") ?? string.Empty);
-                            curGeo.SetValue("Name", "DE", RegistryValueKind.String);
-                            curGeo.SetValue("Nation", "94", RegistryValueKind.String);
-                        }
-                    }
-
-                    var searchDirs = new[] { Path.Combine(pf86, "Microsoft"), Path.Combine(pf64, "Microsoft") }
-                        .Where(Directory.Exists)
-                        .Distinct(StringComparer.OrdinalIgnoreCase);
-
-                    var setups = new List<string>();
-                    foreach (string root in searchDirs)
-                    {
-                        foreach (string sub in new[] { "Edge", "EdgeCore" })
-                        {
-                            string dir = Path.Combine(root, sub);
-                            if (!Directory.Exists(dir)) continue;
-                            try
-                            {
-                                setups.AddRange(Directory.GetFiles(dir, "setup.exe", SearchOption.AllDirectories)
-                                    .Where(p => p.IndexOf("EdgeWebView", StringComparison.OrdinalIgnoreCase) < 0));
-                            }
-                            catch (Exception ex)
-                            {
-                                log.Write("WARN", "Error scanning " + dir + ": " + ex.Message);
-                            }
-                        }
-                    }
-
-                    foreach (string setupExe in setups.Distinct(StringComparer.OrdinalIgnoreCase))
-                    {
-                        if (!File.Exists(setupExe)) continue;
-                        ProcessResult res = ProcessHelper.Run(setupExe, "--uninstall --msedge --system-level --verbose-logging --force-uninstall", 180000);
-                        log.Write("INFO", string.Format("Edge uninstaller ({0}) exited {1}.", setupExe, res.ExitCode));
-                    }
-                }
-                finally
-                {
-                    try
-                    {
-                        using (RegistryKey dr = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Control Panel\DeviceRegion", true))
-                        {
-                            if (dr != null)
-                            {
-                                if (hadDeviceRegion) dr.SetValue("DeviceRegion", origDeviceRegion, RegistryValueKind.DWord);
-                                else dr.DeleteValue("DeviceRegion", false);
-                            }
-                        }
-                        using (RegistryKey defGeo = Registry.Users.OpenSubKey(@".DEFAULT\Control Panel\International\Geo", true))
-                        {
-                            if (defGeo != null)
-                            {
-                                if (!string.IsNullOrEmpty(origDefName)) defGeo.SetValue("Name", origDefName, RegistryValueKind.String);
-                                if (!string.IsNullOrEmpty(origDefNation)) defGeo.SetValue("Nation", origDefNation, RegistryValueKind.String);
-                            }
-                        }
-                        using (RegistryKey curGeo = Registry.CurrentUser.OpenSubKey(@"Control Panel\International\Geo", true))
-                        {
-                            if (curGeo != null)
-                            {
-                                if (!string.IsNullOrEmpty(origCurName)) curGeo.SetValue("Name", origCurName, RegistryValueKind.String);
-                                if (!string.IsNullOrEmpty(origCurNation)) curGeo.SetValue("Nation", origCurNation, RegistryValueKind.String);
-                            }
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        log.Write("WARN", "Failed restoring DeviceRegion/Geo: " + ex.Message);
-                    }
-                }
-
-                // 5. Verify actual Edge removal outcome & WebView2 integrity
-                string msedgeExe = Path.Combine(pf86, @"Microsoft\Edge\Application\msedge.exe");
-                if (!File.Exists(msedgeExe))
-                {
-                    log.Write("OK", "Verified Microsoft Edge browser removed cleanly.");
-                }
-                else
-                {
-                    log.Write("WARN", "Microsoft Edge browser still present at " + msedgeExe + " (not force-deleted for OS safety).");
-                }
-
-                if (IsWebView2Intact(pf86, pf64))
-                {
-                    log.Write("OK", "Verified Microsoft Edge WebView2 Runtime is intact.");
-                }
-                else
-                {
-                    log.Write("WARN", "Microsoft Edge WebView2 Runtime not detected.");
-                }
-
-                // 6. Block Edge browser reinstall ONLY (do NOT set global InstallDefault=0 so WebView2 updates keep working)
-                foreach (string sw in swRoots)
-                {
-                    try
-                    {
-                        using (RegistryKey eu = Registry.LocalMachine.CreateSubKey(sw + @"\Microsoft\EdgeUpdate"))
-                        {
-                            if (eu != null)
-                            {
-                                eu.SetValue("DoNotUpdateToEdgeWithChromium", 1, RegistryValueKind.DWord);
-                                eu.SetValue("Install" + EdgeBrowserGuid, 0, RegistryValueKind.DWord);
-                            }
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        log.Write("WARN", string.Format("Edge post-uninstall policy ({0}): {1}", sw, ex.Message));
-                    }
-                }
-
-                // 7. Clean Edge shortcuts & configure default taskbar layout (unpin Edge for new users)
-                try
-                {
-                    Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\Microsoft\Active Setup\Installed Components\{9459C573-B17A-45AE-9F64-1857B5D58CEE}", false);
-                }
-                catch (Exception ex)
-                {
-                    log.Write("WARN", "Active Setup cleanup note: " + ex.Message);
-                }
-
-                var shortcuts = new List<string>
-                {
-                    Path.Combine(GetPublicDesktopPath(), "Microsoft Edge.lnk"),
-                    @"C:\Users\Default\Desktop\Microsoft Edge.lnk",
-                    @"C:\ProgramData\Microsoft\Windows\Start Menu\Programs\Microsoft Edge.lnk"
-                };
-                try
-                {
-                    foreach (string userDir in Directory.GetDirectories(@"C:\Users"))
-                    {
-                        shortcuts.Add(Path.Combine(userDir, @"Desktop\Microsoft Edge.lnk"));
-                        shortcuts.Add(Path.Combine(userDir, @"Desktop\edge.lnk"));
-                        shortcuts.Add(Path.Combine(userDir, @"AppData\Roaming\Microsoft\Internet Explorer\Quick Launch\Microsoft Edge.lnk"));
-                        shortcuts.Add(Path.Combine(userDir, @"AppData\Roaming\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\Microsoft Edge.lnk"));
-                        shortcuts.Add(Path.Combine(userDir, @"AppData\Roaming\Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\Tombstones\Microsoft Edge.lnk"));
-                    }
-                }
-                catch (Exception ex)
-                {
-                    log.Write("WARN", "User profile shortcut scan warning: " + ex.Message);
-                }
-
-                foreach (string lnk in shortcuts.Distinct(StringComparer.OrdinalIgnoreCase))
-                {
-                    if (File.Exists(lnk))
-                    {
-                        try { File.Delete(lnk); }
-                        catch (Exception ex) { log.Write("WARN", "Could not delete shortcut " + lnk + ": " + ex.Message); }
-                    }
-                }
-
-                ConfigureCleanTaskbarLayout(log);
-            }
-            catch (Exception ex)
-            {
-                log.Write("WARN", "Edge browser uninstall error: " + ex.Message);
-            }
-        }
-
-        private static void ConfigureCleanTaskbarLayout(FileLogger log)
-        {
-            try
-            {
-                string shellDir = @"C:\Users\Default\AppData\Local\Microsoft\Windows\Shell";
-                Directory.CreateDirectory(shellDir);
-                string layoutXml =
-                    "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n" +
-                    "<LayoutModificationTemplate\r\n" +
-                    "    xmlns=\"http://schemas.microsoft.com/Start/2014/LayoutModification\"\r\n" +
-                    "    xmlns:defaultlayout=\"http://schemas.microsoft.com/Start/2014/FullDefaultLayout\"\r\n" +
-                    "    xmlns:start=\"http://schemas.microsoft.com/Start/2014/StartLayout\"\r\n" +
-                    "    xmlns:taskbar=\"http://schemas.microsoft.com/Start/2014/TaskbarLayout\"\r\n" +
-                    "    Version=\"1\">\r\n" +
-                    "  <CustomTaskbarLayoutCollection PinListPlacement=\"Replace\">\r\n" +
-                    "    <defaultlayout:TaskbarLayout>\r\n" +
-                    "      <taskbar:TaskbarPinList>\r\n" +
-                    "        <taskbar:DesktopApp DesktopApplicationID=\"Microsoft.Windows.Explorer\" />\r\n" +
-                    "      </taskbar:TaskbarPinList>\r\n" +
-                    "    </defaultlayout:TaskbarLayout>\r\n" +
-                    "  </CustomTaskbarLayoutCollection>\r\n" +
-                    "</LayoutModificationTemplate>\r\n";
-                File.WriteAllText(Path.Combine(shellDir, "LayoutModification.xml"), layoutXml, new UTF8Encoding(false));
-                log.Write("OK", "Configured clean default taskbar layout (Edge unpinned for new users).");
-            }
-            catch (Exception ex)
-            {
-                log.Write("WARN", "Could not write LayoutModification.xml: " + ex.Message);
-            }
-        }
-
-        private static bool RunPlugins(string pluginsRoot, PackagesManifest manifest, FileLogger log, out int failures)
+        private static void RunPlugins(string pluginsRoot, PackagesManifest manifest, FileLogger log, out int failures)
         {
             failures = 0;
-            bool edgePluginExecuted = false;
             if (manifest == null || manifest.Plugins == null || manifest.Plugins.Count == 0)
             {
-                return false;
+                return;
             }
             if (!Directory.Exists(pluginsRoot))
             {
                 log.Write("WARN", "Plugins declared in manifest but C:\\Base11\\plugins directory is missing.");
-                return false;
+                return;
             }
 
             foreach (PluginEntry pl in manifest.Plugins)
@@ -747,12 +425,33 @@ namespace Base11.Provisioner
                     if (res.ExitCode == 0)
                     {
                         log.Write("OK", string.Format("Plugin '{0}' ({1}) completed cleanly (exit 0).", pl.Id, pl.Filename));
-                        if (pl.Id.Equals("remove-edge", StringComparison.OrdinalIgnoreCase)) edgePluginExecuted = true;
                     }
                     else
                     {
                         log.Write("WARN", string.Format("Plugin '{0}' exited with code {1}.", pl.Id, res.ExitCode));
-                        if (pl.Id.Equals("remove-edge", StringComparison.OrdinalIgnoreCase)) edgePluginExecuted = true;
+                    }
+
+                    // Forward structured [OK]/[WARN]/[INFO]/[ERROR] lines from plugin stdout to setup-complete.log
+                    if (!string.IsNullOrWhiteSpace(res.StdOut))
+                    {
+                        foreach (string rawLine in res.StdOut.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                        {
+                            string ln = rawLine.Trim();
+                            if (ln.StartsWith("[OK] ", StringComparison.OrdinalIgnoreCase))
+                                log.Write("OK", "[" + pl.Id + "] " + ln.Substring(5).Trim());
+                            else if (ln.StartsWith("[WARN] ", StringComparison.OrdinalIgnoreCase))
+                                log.Write("WARN", "[" + pl.Id + "] " + ln.Substring(7).Trim());
+                            else if (ln.StartsWith("[ERROR] ", StringComparison.OrdinalIgnoreCase))
+                                log.Write("ERROR", "[" + pl.Id + "] " + ln.Substring(8).Trim());
+                            else if (ln.StartsWith("[INFO] ", StringComparison.OrdinalIgnoreCase))
+                                log.Write("INFO", "[" + pl.Id + "] " + ln.Substring(7).Trim());
+                        }
+                    }
+
+                    // Evaluate declarative post-checks (simple plugins without C# code)
+                    if (pl.Verify != null)
+                    {
+                        VerifyPluginOutcome(pl.Id, pl.Verify, log);
                     }
                 }
                 catch (Exception ex)
@@ -761,8 +460,63 @@ namespace Base11.Provisioner
                     failures++;
                 }
             }
+        }
 
-            return edgePluginExecuted;
+        private static void VerifyPluginOutcome(string pluginId, PluginVerifyConfig verify, FileLogger log)
+        {
+            if (verify.FilesAbsent != null)
+            {
+                foreach (string rawPath in verify.FilesAbsent)
+                {
+                    if (string.IsNullOrWhiteSpace(rawPath)) continue;
+                    bool exists = PathOrPatternExists(rawPath);
+                    if (!exists)
+                        log.Write("OK", string.Format("[{0}] Verified absent: {1}", pluginId, rawPath));
+                    else
+                        log.Write("WARN", string.Format("[{0}] Expected absent but still exists: {1}", pluginId, rawPath));
+                }
+            }
+            if (verify.FilesPresent != null)
+            {
+                foreach (string rawPath in verify.FilesPresent)
+                {
+                    if (string.IsNullOrWhiteSpace(rawPath)) continue;
+                    bool exists = PathOrPatternExists(rawPath);
+                    if (exists)
+                        log.Write("OK", string.Format("[{0}] Verified present: {1}", pluginId, rawPath));
+                    else
+                        log.Write("WARN", string.Format("[{0}] Expected present but missing: {1}", pluginId, rawPath));
+                }
+            }
+        }
+
+        private static bool PathOrPatternExists(string rawPath)
+        {
+            string expanded = Environment.ExpandEnvironmentVariables(rawPath.Trim());
+            if (expanded.IndexOf('*') < 0 && expanded.IndexOf('?') < 0)
+            {
+                return File.Exists(expanded) || Directory.Exists(expanded);
+            }
+            string[] parts = expanded.Split(new[] { '\\' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length < 2) return false;
+            string pattern = parts[parts.Length - 1];
+            // Find deepest non-wildcard parent directory
+            int wildIdx = -1;
+            for (int i = 0; i < parts.Length; i++)
+            {
+                if (parts[i].IndexOf('*') >= 0 || parts[i].IndexOf('?') >= 0) { wildIdx = i; break; }
+            }
+            string root = string.Join("\\", parts, 0, wildIdx);
+            if (root.EndsWith(":")) root += "\\";
+            if (!Directory.Exists(root)) return false;
+            try
+            {
+                return Directory.GetFiles(root, pattern, SearchOption.AllDirectories).Length > 0;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         private static List<string> InstallOfflinePackages(string installersDir, PackagesManifest manifest, FileLogger log, out int failures)

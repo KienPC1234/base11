@@ -3,7 +3,7 @@
   "extends": "base",
   "description": "Developer addon: WSL2/VirtualMachinePlatform, Long Paths, Developer Mode, offline pwsh/Terminal, and dev CLI/IDE stack.",
   "branding": {
-    "oem_model": "Base11 26H2 - Dev Edition"
+    "oem_model": "Base11 {VERSION} - Dev Edition"
   },
   "enable_features": [
     "Microsoft-Windows-Subsystem-Linux",
@@ -32,14 +32,14 @@
       "name": "PowerShell 7 x64",
       "winget_id": "Microsoft.PowerShell",
       "filename": "PowerShell-x64.msi",
-      "url": "https://github.com/PowerShell/PowerShell/releases/download/v7.6.11/PowerShell-7.6.11-win-x64.msi",
+      "url": "winget://Microsoft.PowerShell?type=wix",
       "args": "/qn /norestart ADD_EXPLORER_CONTEXT_MENU_OPENPOWERSHELL=1 ADD_FILE_CONTEXT_MENU_RUNPOWERSHELL=1 ENABLE_PSREMOTING=0 REGISTER_MANIFEST=1"
     },
     {
       "name": "Windows Terminal",
       "winget_id": "Microsoft.WindowsTerminal",
       "filename": "WindowsTerminal.msixbundle",
-      "url": "https://github.com/microsoft/terminal/releases/download/v1.25.3521.0/Microsoft.WindowsTerminal_1.25.3521.0_8wekyb3d8bbwe.msixbundle",
+      "url": "winget://Microsoft.WindowsTerminal",
       "args": ""
     }
   ],

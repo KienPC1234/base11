@@ -72,8 +72,27 @@ namespace Base11.Common
         [DataMember(Name = "sha256")]
         public string Sha256 { get; set; }
 
+        [DataMember(Name = "offline_args")]
+        public string OfflineArgs { get; set; }
+
+        [DataMember(Name = "references")]
+        public List<string> References { get; set; }
+
+        [DataMember(Name = "verify")]
+        public PluginVerifyConfig Verify { get; set; }
+
         [DataMember(Name = "files")]
         public List<PluginFileEntry> Files { get; set; }
+    }
+
+    [DataContract]
+    public sealed class PluginVerifyConfig
+    {
+        [DataMember(Name = "files_absent")]
+        public List<string> FilesAbsent { get; set; }
+
+        [DataMember(Name = "files_present")]
+        public List<string> FilesPresent { get; set; }
     }
 
     [DataContract]
@@ -236,6 +255,12 @@ namespace Base11.Common
 
         [DataMember(Name = "branding")]
         public BrandingConfig Branding { get; set; }
+
+        [DataMember(Name = "remove_onedrive")]
+        public bool? RemoveOneDrive { get; set; }
+
+        [DataMember(Name = "auto_launch_installer")]
+        public bool? AutoLaunchInstaller { get; set; }
 
         [DataMember(Name = "offline_installers")]
         public List<OfflineInstallerEntry> OfflineInstallers { get; set; }

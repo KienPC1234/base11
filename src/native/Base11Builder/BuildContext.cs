@@ -19,9 +19,13 @@ namespace Base11.Builder
         public string MountDir { get; set; }
         public string BootMountDir { get; set; }
         public string OutputPath { get; set; }
+        public bool OutputPathExplicit { get; set; }
+        public string DetectedVersion { get; set; }
         public string DriversPath { get; set; }
         public string InstallersPath { get; set; }
         public string DefaultUsername { get; set; }
+        public string ComputerName { get; set; }
+        public string TimeZone { get; set; }
         public string UiLanguage { get; set; }
         public List<string> CustomWingetPackages { get; set; }
         public List<OfflineInstallerEntry> CustomOfflineInstallers { get; set; }
@@ -50,6 +54,7 @@ namespace Base11.Builder
             RepoRoot = repoRoot;
             Profile = "base";
             Edition = "Windows 11 Pro";
+            TimeZone = "auto";
             WorkDir = Path.Combine(repoRoot, "work");
             DriversPath = Path.Combine(repoRoot, "drivers");
             InstallersPath = Path.Combine(repoRoot, "installers");
@@ -62,13 +67,43 @@ namespace Base11.Builder
             MountDir = Path.Combine(WorkDir, "mount");
             BootMountDir = Path.Combine(WorkDir, "mount_boot");
 
-            string slug = !string.IsNullOrWhiteSpace(ProfilePath)
-                ? Path.GetFileNameWithoutExtension(ProfilePath)
-                : Profile;
+            string slug = GetProfileSlug();
             if (string.IsNullOrWhiteSpace(OutputPath))
             {
-                OutputPath = Path.Combine(RepoRoot, "output", string.Format("Base11_26H2_{0}.iso", slug));
+                OutputPathExplicit = false;
+                string ver = string.IsNullOrWhiteSpace(DetectedVersion) ? "Win11" : DetectedVersion;
+                OutputPath = Path.Combine(RepoRoot, "output", string.Format("Base11_{0}_{1}.iso", ver, slug));
             }
+            else
+            {
+                OutputPathExplicit = true;
+            }
+        }
+
+        public string GetProfileSlug()
+        {
+            return !string.IsNullOrWhiteSpace(ProfilePath)
+                ? Path.GetFileNameWithoutExtension(ProfilePath)
+                : Profile;
+        }
+
+        public void ApplyDetectedVersion(string rawVersion)
+        {
+            if (string.IsNullOrWhiteSpace(rawVersion)) return;
+            string clean = System.Text.RegularExpressions.Regex.Replace(rawVersion.Trim(), @"[^A-Za-z0-9.\-]", "");
+            if (string.IsNullOrEmpty(clean)) return;
+            DetectedVersion = clean;
+            if (!OutputPathExplicit)
+            {
+                OutputPath = Path.Combine(RepoRoot, "output", string.Format("Base11_{0}_{1}.iso", clean, GetProfileSlug()));
+            }
+        }
+
+        public string FormatVersionTemplate(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return text;
+            string ver = string.IsNullOrWhiteSpace(DetectedVersion) ? "Win11" : DetectedVersion;
+            return text.Replace("{VERSION}", ver);
         }
 
         public void Log(string level, string message)
